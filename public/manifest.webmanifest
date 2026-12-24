@@ -1,0 +1,25 @@
+{
+  "name": "Chinese Thumbnail Khmer Translator",
+  "short_name": "CN→KH Thumb",
+  "description": "Free AI-powered tool to translate Chinese drama thumbnails and posters into Khmer on-device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1220",
+  "theme_color": "#1d63ed",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
