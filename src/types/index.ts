@@ -24,6 +24,15 @@ export interface BoundingBox {
   height: number;
 }
 
+export type PosterBannerStyle =
+  | 'none'
+  | 'crimson-brush'
+  | 'sapphire-slash'
+  | 'royal-gold'
+  | 'fiery-brush'
+  | 'rose-velvet'
+  | 'dark-cinema';
+
 export interface KhmerTextStyle {
   fontFamily: KhmerFontFamily;
   fontSize: number;
@@ -40,6 +49,16 @@ export interface KhmerTextStyle {
   lineHeight: number;
   backgroundPill: boolean;
   backgroundPillColor: string;
+  /** Optional pro Cambodian drama poster effects */
+  gradientTop?: string;
+  gradientBottom?: string;
+  line2GradientTop?: string;
+  line2GradientBottom?: string;
+  extrudeDepth?: number;
+  tiltDeg?: number;
+  bannerStyle?: PosterBannerStyle;
+  lightFlare?: boolean;
+  photoEnhance?: boolean;
 }
 
 export interface TextRegion {
