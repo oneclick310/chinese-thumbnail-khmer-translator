@@ -460,7 +460,7 @@ export default function App() {
         preparedImage.regions
           .map((r) => r.khmerText.trim())
           .filter(Boolean)
-          .join(' • ')
+          .join('\n')
       );
       await buildSixPostersForImage(preparedImage, POSTER_PRESETS[0].id);
       setConvertProgress(100);
@@ -1406,23 +1406,27 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Quick inline Khmer headline input when OCR misses or user wants custom wording */}
+                  {/* Quick inline Khmer headline editor showing detected Chinese -> Khmer */}
                   {(showQuickManualBox || activeVariants.length > 0) && (
                     <div className="quick-khmer-edit">
+                      {selectedImage.regions[0]?.chineseText && (
+                        <div className="detected-cn-badge">
+                          <span>
+                            {settings.uiLanguage === 'km' ? 'អក្សរចិនដែលអានបាន៖ ' : 'Detected Chinese: '}
+                          </span>
+                          <strong>
+                            {selectedImage.regions[0].chineseText.replace(/\n/g, ' / ')}
+                          </strong>
+                        </div>
+                      )}
                       <label htmlFor="quick-khmer-input">{t.quickEditTitle}</label>
                       <div className="quick-khmer-row">
-                        <input
+                        <textarea
                           id="quick-khmer-input"
-                          type="text"
+                          rows={2}
                           value={quickManualKhmer}
                           placeholder={t.quickEditPlaceholder}
                           onChange={(e) => setQuickManualKhmer(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleQuickApplyKhmerAndGeneratePosters();
-                            }
-                          }}
                         />
                         <button
                           id="quick-update-posters-btn"

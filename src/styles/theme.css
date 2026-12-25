@@ -1543,7 +1543,21 @@ textarea {
   flex-wrap: wrap;
 }
 
-.quick-khmer-row input {
+.detected-cn-badge {
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.detected-cn-badge strong {
+  color: var(--text-primary);
+}
+
+.quick-khmer-row input,
+.quick-khmer-row textarea {
   flex: 1 1 220px;
   min-width: 0;
   min-height: 44px;
@@ -1553,9 +1567,12 @@ textarea {
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
   font-size: 0.95rem;
+  line-height: 1.45;
+  resize: vertical;
 }
 
-.quick-khmer-row input:focus {
+.quick-khmer-row input:focus,
+.quick-khmer-row textarea:focus {
   outline: 2px solid var(--brand-primary);
   outline-offset: 1px;
 }
