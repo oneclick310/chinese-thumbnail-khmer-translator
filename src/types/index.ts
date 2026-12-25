@@ -4,6 +4,7 @@ export type ThemeMode = 'dark' | 'light';
 export type AspectRatioPreset = 'original' | '9:16' | '16:9' | '1:1' | 'custom';
 
 export type KhmerFontFamily =
+  | 'KhmerPosterMoul'
   | 'Kantumruy Pro'
   | 'Noto Sans Khmer'
   | 'Battambang'
@@ -51,10 +52,15 @@ export interface KhmerTextStyle {
   backgroundPillColor: string;
   /** Optional pro Cambodian drama poster effects */
   gradientTop?: string;
+  gradientMid?: string;
   gradientBottom?: string;
   line2GradientTop?: string;
   line2GradientBottom?: string;
   extrudeDepth?: number;
+  extrudeColor?: string;
+  line2ExtrudeColor?: string;
+  scaleX?: number;
+  obliqueDeg?: number;
   tiltDeg?: number;
   bannerStyle?: PosterBannerStyle;
   lightFlare?: boolean;

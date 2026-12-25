@@ -7,6 +7,12 @@ export const KHMER_FONTS: {
   sample: string;
 }[] = [
   {
+    family: 'KhmerPosterMoul',
+    labelKm: 'មូល Poster 3D (ពុម្ពក្នុងគម្រោង • ដូចរូបគំរូ)',
+    labelEn: 'KhmerPosterMoul (Bundled Reference Font)',
+    sample: 'អ្នកដឹកជញ្ជូនអាហារ បេសកកម្មត្រូវតែសម្រេច',
+  },
+  {
     family: 'Kantumruy Pro',
     labelKm: 'កន្ទុម្រុយ ប្រូ (ទំនើប)',
     labelEn: 'Kantumruy Pro (Modern)',

@@ -140,10 +140,6 @@ function wrapKhmerText(
   return lines.length > 0 ? lines : [''];
 }
 
-/**
- * Splits a multi-word Khmer drama title into 2 visually balanced blockbuster poster lines
- * (e.g. Line 1 Gold + Line 2 Silver-White) whenever a 2-tone cinema poster style is active.
- */
 function buildBalancedPosterLines(text: string, preferTwoLines: boolean): string[] {
   const cleaned = text.replace(/\r/g, '').trim();
   if (cleaned.includes('\n')) {
@@ -155,7 +151,6 @@ function buildBalancedPosterLines(text: string, preferTwoLines: boolean): string
 
   if (!preferTwoLines) return [cleaned];
 
-  // If user or translation already has space/bullet phrase breaks, split cleanly at the midpoint
   const phraseParts = cleaned.split(/\s*[•|]\s*|\s{2,}/).filter(Boolean);
   if (phraseParts.length === 2) {
     return phraseParts;
@@ -178,7 +173,6 @@ function buildBalancedPosterLines(text: string, preferTwoLines: boolean): string
     const right = tokens.slice(i + 1).join('').trim();
     if (left.length < 4 || right.length < 4) continue;
     const dist = Math.abs(acc - target);
-    // Prefer splitting at an explicit space boundary if close to center
     const spaceBonus = tokens[i].trim() === '' || tokens[i + 1].trim() === '' ? -3 : 0;
     if (dist + spaceBonus < bestDist) {
       bestDist = dist + spaceBonus;
@@ -202,13 +196,17 @@ function computeAutoFitFont(
   boxWidth: number,
   boxHeight: number
 ): { fontSize: number; lines: string[] } {
-  const preferTwoLines = Boolean(style.line2GradientTop && style.bannerStyle && style.bannerStyle !== 'none');
-  const usableWidth = Math.max(48, boxWidth * 0.94);
-  const usableHeight = Math.max(36, boxHeight * 0.92);
-  const maxFont = Math.min(148, Math.max(22, Math.round(usableHeight * 0.68)));
+  const preferTwoLines = Boolean(
+    style.line2GradientTop && style.bannerStyle && style.bannerStyle !== 'none'
+  );
+  const hScale = style.scaleX ?? 1;
+  // Because condensed scaleX < 1 narrows glyph widths, divide usableWidth by hScale
+  // so tall condensed letters fill the entire poster width boldly!
+  const usableWidth = Math.max(48, (boxWidth * 0.94) / Math.max(0.55, hScale));
+  const usableHeight = Math.max(36, boxHeight * 0.94);
+  const maxFont = Math.min(165, Math.max(24, Math.round(usableHeight * 0.72)));
   const minFont = 14;
 
-  // Try balanced 2-line poster layout first when 2-tone banner style is enabled
   const preSplit = buildBalancedPosterLines(text, preferTwoLines);
 
   let low = minFont;
@@ -218,11 +216,11 @@ function computeAutoFitFont(
 
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    ctx.font = `${style.fontWeight} ${mid}px '${style.fontFamily}', 'Kantumruy Pro', sans-serif`;
+    ctx.font = `${style.fontWeight} ${mid}px '${style.fontFamily}', 'Moul', 'Kantumruy Pro', sans-serif`;
 
     let candidateLines: string[];
     if (preSplit.length === 2) {
-      const fitsPreSplit = preSplit.every((l) => ctx.measureText(l).width <= usableWidth * 1.01);
+      const fitsPreSplit = preSplit.every((l) => ctx.measureText(l).width <= usableWidth * 1.02);
       candidateLines = fitsPreSplit ? preSplit : wrapKhmerText(ctx, text, usableWidth);
     } else {
       candidateLines = wrapKhmerText(ctx, text, usableWidth);
@@ -261,17 +259,11 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-/**
- * Deterministic pseudo-random helper so brush strokes look organic & consistent across renders.
- */
 function seededVal(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/**
- * Paints a jagged organic ink-brush polygon simulating a hand-painted movie poster title slash.
- */
 function traceJaggedBrushPath(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -281,44 +273,40 @@ function traceJaggedBrushPath(
   seedOffset: number,
   jaggedness = 1
 ): void {
-  const topSteps = 18;
-  const sideSteps = 7;
+  const topSteps = 20;
+  const sideSteps = 9;
   ctx.beginPath();
 
-  // Top ragged edge (left -> right)
   for (let i = 0; i <= topSteps; i++) {
     const t = i / topSteps;
     const x = cx - halfW + t * halfW * 2;
     const arch = Math.sin(t * Math.PI) * halfH * 0.1;
-    const jitter = (seededVal(seedOffset + i * 3.1) - 0.5) * halfH * 0.24 * jaggedness;
+    const jitter = (seededVal(seedOffset + i * 3.1) - 0.5) * halfH * 0.22 * jaggedness;
     const y = cy - halfH - arch + jitter;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
 
-  // Right jagged brush bristles (top -> bottom)
   for (let i = 1; i <= sideSteps; i++) {
     const t = i / sideSteps;
-    const bristle = (seededVal(seedOffset + 100 + i * 7.3) - 0.35) * halfW * 0.16 * jaggedness;
+    const bristle = (seededVal(seedOffset + 100 + i * 7.3) - 0.32) * halfW * 0.18 * jaggedness;
     const x = cx + halfW + bristle;
     const y = cy - halfH + t * halfH * 2;
     ctx.lineTo(x, y);
   }
 
-  // Bottom ragged edge (right -> left)
   for (let i = topSteps; i >= 0; i--) {
     const t = i / topSteps;
     const x = cx - halfW + t * halfW * 2;
     const arch = Math.sin(t * Math.PI) * halfH * 0.08;
-    const jitter = (seededVal(seedOffset + 200 + i * 4.7) - 0.5) * halfH * 0.24 * jaggedness;
+    const jitter = (seededVal(seedOffset + 200 + i * 4.7) - 0.5) * halfH * 0.22 * jaggedness;
     const y = cy + halfH + arch + jitter;
     ctx.lineTo(x, y);
   }
 
-  // Left jagged brush bristles (bottom -> top)
   for (let i = sideSteps - 1; i >= 1; i--) {
     const t = i / sideSteps;
-    const bristle = (seededVal(seedOffset + 300 + i * 5.9) - 0.35) * halfW * 0.16 * jaggedness;
+    const bristle = (seededVal(seedOffset + 300 + i * 5.9) - 0.32) * halfW * 0.18 * jaggedness;
     const x = cx - halfW - bristle;
     const y = cy - halfH + t * halfH * 2;
     ctx.lineTo(x, y);
@@ -329,56 +317,58 @@ function traceJaggedBrushPath(
 
 const BANNER_PALETTES: Record<
   Exclude<PosterBannerStyle, 'none'>,
-  { outer1: string; outer2: string; core: string; flare: string; swoosh: string }
+  { outer1: string; outer2: string; core: string; flare: string; swoosh1: string; swoosh2: string }
 > = {
   'crimson-brush': {
     outer1: '#dc2626',
-    outer2: '#7f1d1d',
-    core: 'rgba(10, 8, 12, 0.9)',
-    flare: '#fde047',
-    swoosh: '#facc15',
+    outer2: '#881313',
+    core: 'rgba(6, 5, 8, 0.94)',
+    flare: '#fff3a1',
+    swoosh1: '#facc15',
+    swoosh2: '#f59e0b',
   },
   'sapphire-slash': {
     outer1: '#2563eb',
     outer2: '#1e3a8a',
-    core: 'rgba(7, 15, 34, 0.9)',
+    core: 'rgba(6, 12, 28, 0.92)',
     flare: '#7dd3fc',
-    swoosh: '#38bdf8',
+    swoosh1: '#38bdf8',
+    swoosh2: '#0284c7',
   },
   'royal-gold': {
     outer1: '#b45309',
     outer2: '#451a03',
-    core: 'rgba(18, 10, 6, 0.92)',
+    core: 'rgba(16, 8, 4, 0.93)',
     flare: '#fef08a',
-    swoosh: '#f59e0b',
+    swoosh1: '#fde047',
+    swoosh2: '#d97706',
   },
   'fiery-brush': {
     outer1: '#ea580c',
     outer2: '#7c2d12',
-    core: 'rgba(12, 9, 8, 0.9)',
+    core: 'rgba(10, 7, 6, 0.92)',
     flare: '#fde047',
-    swoosh: '#fb923c',
+    swoosh1: '#fb923c',
+    swoosh2: '#ea580c',
   },
   'rose-velvet': {
     outer1: '#db2777',
     outer2: '#831843',
-    core: 'rgba(19, 8, 20, 0.88)',
+    core: 'rgba(18, 6, 18, 0.9)',
     flare: '#fbcfe8',
-    swoosh: '#f472b6',
+    swoosh1: '#f472b6',
+    swoosh2: '#db2777',
   },
   'dark-cinema': {
     outer1: '#334155',
     outer2: '#0f172a',
-    core: 'rgba(6, 10, 20, 0.92)',
+    core: 'rgba(5, 8, 16, 0.94)',
     flare: '#fde047',
-    swoosh: '#e2e8f0',
+    swoosh1: '#fde047',
+    swoosh2: '#cbd5e1',
   },
 };
 
-/**
- * Draws the dramatic Cambodian drama poster brush-slash backdrop + glowing golden light flares
- * (inspired by studio cinema posters — completely hides erased Chinese text over complex backgrounds!).
- */
 function drawProPosterBanner(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -394,44 +384,55 @@ function drawProPosterBanner(
 
   ctx.save();
 
-  // 1. Soft dark drop-shadow behind the entire brush banner
+  // 1. Crimson / Accent outer jagged ink-brush frame
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-  ctx.shadowBlur = Math.max(16, bannerH * 0.18);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+  ctx.shadowBlur = Math.max(16, bannerH * 0.2);
   ctx.shadowOffsetY = Math.max(4, bannerH * 0.04);
 
-  // Outer vibrant painted brush slash (crimson / sapphire / royal / fiery / rose)
   const outerGrad = ctx.createLinearGradient(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
   outerGrad.addColorStop(0, palette.outer1);
   outerGrad.addColorStop(0.5, palette.outer2);
   outerGrad.addColorStop(1, palette.outer1);
   ctx.fillStyle = outerGrad;
-  traceJaggedBrushPath(ctx, cx, cy, halfW * 1.03, halfH * 1.08, 11, 1.15);
+  traceJaggedBrushPath(ctx, cx, cy, halfW * 1.03, halfH * 1.09, 11, 1.2);
   ctx.fill();
   ctx.restore();
 
-  // 2. Inner jet-black ink slash core for maximum Khmer title contrast
+  // 2. Jet-black inner ink slash core with spiky dry-brush ends
   ctx.fillStyle = palette.core;
-  traceJaggedBrushPath(ctx, cx, cy, halfW * 0.95, halfH * 0.86, 47, 0.95);
+  traceJaggedBrushPath(ctx, cx, cy, halfW * 0.96, halfH * 0.85, 47, 1.05);
   ctx.fill();
 
-  // 3. Dynamic accent speed-swoosh curve at bottom edge
+  // 3. Thick tapering golden-yellow curved ribbon swoosh under Line 2 (matching reference photo!)
   ctx.save();
-  const swooshGrad = ctx.createLinearGradient(cx - halfW, cy, cx + halfW, cy);
-  swooshGrad.addColorStop(0, 'rgba(255,255,255,0)');
-  swooshGrad.addColorStop(0.25, palette.swoosh);
-  swooshGrad.addColorStop(0.8, palette.flare);
-  swooshGrad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.strokeStyle = swooshGrad;
-  ctx.lineWidth = Math.max(3, bannerH * 0.036);
-  ctx.lineCap = 'round';
+  const ribbonGrad = ctx.createLinearGradient(cx - halfW * 0.75, cy, cx + halfW * 0.95, cy);
+  ribbonGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+  ribbonGrad.addColorStop(0.22, palette.swoosh1);
+  ribbonGrad.addColorStop(0.75, '#fff59d');
+  ribbonGrad.addColorStop(0.95, palette.swoosh2);
+  ribbonGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+
+  ctx.fillStyle = ribbonGrad;
   ctx.beginPath();
-  ctx.moveTo(cx - halfW * 0.85, cy + halfH * 0.92);
-  ctx.quadraticCurveTo(cx + halfW * 0.05, cy + halfH * 0.72, cx + halfW * 0.88, cy + halfH * 0.86);
-  ctx.stroke();
+  ctx.moveTo(cx - halfW * 0.72, cy + halfH * 0.94);
+  ctx.quadraticCurveTo(
+    cx + halfW * 0.15,
+    cy + halfH * 0.72,
+    cx + halfW * 0.95,
+    cy + halfH * 0.92
+  );
+  ctx.quadraticCurveTo(
+    cx + halfW * 0.15,
+    cy + halfH * 0.88,
+    cx - halfW * 0.72,
+    cy + halfH * 0.98
+  );
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 
-  // 4. Glowing golden light streaks & lens flares along top & middle edges
+  // 4. Crisp golden diagonal light streaks & starburst flares (top-left, center divider, bottom)
   if (lightFlare) {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
@@ -439,8 +440,8 @@ function drawProPosterBanner(
     const drawStreak = (fx: number, fy: number, len: number, thick: number) => {
       const grad = ctx.createRadialGradient(fx, fy, 1, fx, fy, len);
       grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.22, palette.flare);
-      grad.addColorStop(0.55, 'rgba(251, 191, 36, 0.28)');
+      grad.addColorStop(0.18, palette.flare);
+      grad.addColorStop(0.48, 'rgba(251, 191, 36, 0.34)');
       grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
       ctx.save();
       ctx.translate(fx, fy);
@@ -452,10 +453,10 @@ function drawProPosterBanner(
       ctx.restore();
     };
 
-    // Top-left & center-right cinema lens flares
-    drawStreak(cx - halfW * 0.42, cy - halfH * 0.88, halfW * 0.52, Math.max(10, bannerH * 0.11));
-    drawStreak(cx + halfW * 0.24, cy + halfH * 0.02, halfW * 0.45, Math.max(8, bannerH * 0.08));
-    drawStreak(cx - halfW * 0.1, cy + halfH * 0.84, halfW * 0.36, Math.max(7, bannerH * 0.07));
+    // Exact 3 cinematic flare positions from reference poster
+    drawStreak(cx - halfW * 0.44, cy - halfH * 0.9, halfW * 0.54, Math.max(10, bannerH * 0.12));
+    drawStreak(cx + halfW * 0.28, cy + halfH * 0.02, halfW * 0.5, Math.max(9, bannerH * 0.09));
+    drawStreak(cx - halfW * 0.06, cy + halfH * 0.88, halfW * 0.42, Math.max(8, bannerH * 0.09));
     ctx.restore();
   }
 
@@ -466,14 +467,15 @@ async function ensureKhmerFontsLoaded(regions: TextRegion[]): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return;
   const families = new Set(regions.map((r) => r.style.fontFamily));
   const loaders = Array.from(families).map((family) =>
-    document.fonts.load(`700 40px '${family}'`).catch(() => [])
+    document.fonts.load(`700 44px '${family}'`).catch(() => [])
   );
   await Promise.all(loaders);
 }
 
 /**
- * Renders the final Khmer poster/thumbnail with optional vibrant photo polish,
- * studio brush-slash title banner, golden lens flares, and 3D extruded metallic Khmer typography.
+ * Renders the final Khmer poster/thumbnail with bundled KhmerPosterMoul font,
+ * condensed forward-oblique letterforms, authentic 3D bronze-gold & silver-white
+ * bevel extrusion, thick outer black contour, crimson brush-slash banner, and golden flares.
  */
 export async function renderKhmerThumbnail(
   image: ProjectImage,
@@ -538,11 +540,11 @@ export async function renderKhmerThumbnail(
       ctx.restore();
     }
 
-    // 2. Draw clean base image (with gentle vibrancy & contrast boost when photoEnhance is active)
+    // 2. Draw clean base image (with gentle vibrancy & crisp contrast boost when photoEnhance is active)
     const shouldEnhancePhoto = enabledRegions.some((r) => r.style.photoEnhance);
     ctx.save();
     if (shouldEnhancePhoto) {
-      ctx.filter = 'contrast(1.08) saturate(1.16) brightness(1.03)';
+      ctx.filter = 'contrast(1.09) saturate(1.18) brightness(1.03)';
     }
     ctx.drawImage(img, dims.drawX, dims.drawY, dims.drawWidth, dims.drawHeight);
     ctx.restore();
@@ -559,24 +561,22 @@ export async function renderKhmerThumbnail(
 
       const hasProBanner = Boolean(style.bannerStyle && style.bannerStyle !== 'none');
 
-      // For pro poster banner mode, expand title display area smoothly to wide poster width
-      // so the Khmer title sits grandly across the poster just like studio drama covers!
       let rx = dims.drawX + region.box.x * scaleX;
       let ry = dims.drawY + region.box.y * scaleY;
       let rw = Math.max(48, region.box.width * scaleX);
       let rh = Math.max(32, region.box.height * scaleY);
 
       if (hasProBanner) {
-        const minPosterTitleW = dims.drawWidth * 0.88;
+        const minPosterTitleW = dims.drawWidth * 0.9;
         if (rw < minPosterTitleW) {
           const centerX = rx + rw / 2;
           rw = minPosterTitleW;
           rx = Math.max(
-            dims.drawX + dims.drawWidth * 0.04,
-            Math.min(dims.drawX + dims.drawWidth - rw - dims.drawWidth * 0.04, centerX - rw / 2)
+            dims.drawX + dims.drawWidth * 0.03,
+            Math.min(dims.drawX + dims.drawWidth - rw - dims.drawWidth * 0.03, centerX - rw / 2)
           );
         }
-        const minPosterTitleH = dims.drawHeight * 0.2;
+        const minPosterTitleH = dims.drawHeight * 0.22;
         if (rh < minPosterTitleH) {
           const centerY = ry + rh / 2;
           rh = minPosterTitleH;
@@ -587,6 +587,10 @@ export async function renderKhmerThumbnail(
         }
       }
 
+      const hScale = style.scaleX ?? 1;
+      const obliqueRad = ((style.obliqueDeg ?? 0) * Math.PI) / 180;
+      const skewFactor = obliqueRad !== 0 ? -Math.tan(obliqueRad) : 0;
+
       let fontSize: number;
       let lines: string[];
 
@@ -596,8 +600,8 @@ export async function renderKhmerThumbnail(
         lines = fitted.lines;
       } else {
         fontSize = Math.max(12, Math.round(style.fontSize * avgScale));
-        ctx.font = `${style.fontWeight} ${fontSize}px '${style.fontFamily}', 'Kantumruy Pro', sans-serif`;
-        lines = wrapKhmerText(ctx, text, rw * 0.96);
+        ctx.font = `${style.fontWeight} ${fontSize}px '${style.fontFamily}', 'Moul', 'Kantumruy Pro', sans-serif`;
+        lines = wrapKhmerText(ctx, text, (rw * 0.96) / Math.max(0.55, hScale));
       }
 
       const cx = rx + rw / 2;
@@ -611,7 +615,7 @@ export async function renderKhmerThumbnail(
         ctx.translate(-cx, -cy);
       }
 
-      ctx.font = `${style.fontWeight} ${fontSize}px '${style.fontFamily}', 'Kantumruy Pro', sans-serif`;
+      ctx.font = `${style.fontWeight} ${fontSize}px '${style.fontFamily}', 'Moul', 'Kantumruy Pro', sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = style.align;
       ctx.lineJoin = 'round';
@@ -619,11 +623,15 @@ export async function renderKhmerThumbnail(
 
       const lineStep = fontSize * style.lineHeight;
       const blockHeight = lines.length * lineStep;
-      const maxLineW = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
+      const maxLineW =
+        lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0) * hScale;
 
       // 3A. Draw Pro Brush-Slash Poster Banner OR simple Backdrop Pill
       if (hasProBanner && style.bannerStyle && style.bannerStyle !== 'none') {
-        const bannerW = Math.min(dims.drawWidth * 0.97, Math.max(rw * 1.02, maxLineW + fontSize * 1.1));
+        const bannerW = Math.min(
+          dims.drawWidth * 0.98,
+          Math.max(rw * 1.02, maxLineW + fontSize * 0.95)
+        );
         const bannerH = Math.max(rh * 1.06, blockHeight + fontSize * 0.85);
         drawProPosterBanner(
           ctx,
@@ -661,74 +669,106 @@ export async function renderKhmerThumbnail(
       const scaledOutline = Math.max(0, style.outlineWidth * avgScale);
       const extrudeSteps = Math.max(0, Math.round((style.extrudeDepth ?? 0) * avgScale));
 
-      // 3B. Draw 3D Extruded Multi-Stroke Metallic Gradient Khmer Text
+      // 3B. Draw Condensed Forward-Oblique 3D Metallic Khmer Text (Reference Style!)
       for (let i = 0; i < lines.length; i++) {
         const lineText = lines[i];
         const y = startY + i * lineStep;
+        const useLine2 = i > 0 && Boolean(style.line2GradientTop && style.line2GradientBottom);
+        const bevelColor = useLine2
+          ? style.line2ExtrudeColor ?? '#334155'
+          : style.extrudeColor ?? '#78350f';
 
-        // Pass 1: Solid 3D stepped extrusion shadow
+        ctx.save();
+        // Apply horizontal condensation + forward italic oblique shear cleanly around the line anchor
+        // AFTER HarfBuzz/CoreText has shaped every Khmer subscript & vowel accurately!
+        ctx.translate(anchorX, y);
+        if (hScale !== 1 || skewFactor !== 0) {
+          ctx.transform(hScale, 0, skewFactor, 1, 0, 0);
+        }
+
+        // Layer 1: Heavy outer Jet-Black 3D contour shell + soft deep drop shadow
         if (extrudeSteps > 0) {
           ctx.save();
-          ctx.strokeStyle = '#05070d';
-          ctx.fillStyle = '#05070d';
-          ctx.lineWidth = Math.max(2, scaledOutline * 2.15);
-          for (let step = extrudeSteps; step >= 1; step--) {
-            const ox = step * 0.55;
-            const oy = step * 1.05;
+          ctx.strokeStyle = style.outlineColor;
+          ctx.fillStyle = style.outlineColor;
+          ctx.lineWidth = Math.max(4, scaledOutline * 2.55);
+          for (let step = extrudeSteps; step >= 0; step--) {
+            const ox = step * 0.35;
+            const oy = step * 1.1;
             if (step === extrudeSteps) {
               ctx.shadowColor = style.shadowColor;
               ctx.shadowBlur = style.shadowBlur * avgScale;
               ctx.shadowOffsetX = 0;
-              ctx.shadowOffsetY = 4 * avgScale;
+              ctx.shadowOffsetY = 5 * avgScale;
             } else {
               ctx.shadowColor = 'transparent';
               ctx.shadowBlur = 0;
             }
-            ctx.strokeText(lineText, anchorX + ox, y + oy);
-            ctx.fillText(lineText, anchorX + ox, y + oy);
+            ctx.strokeText(lineText, ox, oy);
+            ctx.fillText(lineText, ox, oy);
           }
           ctx.restore();
-        }
 
-        // Pass 2: Outer crisp outline stroke
-        if (scaledOutline > 0) {
+          // Layer 2: Colored metallic 3D bevel side-wall (Bronze-Gold for Line 1, Steel-Gray for Line 2!)
           ctx.save();
-          if (extrudeSteps === 0 && style.shadowBlur > 0) {
+          ctx.fillStyle = bevelColor;
+          ctx.strokeStyle = bevelColor;
+          ctx.lineWidth = Math.max(1.5, scaledOutline * 0.65);
+          const bevelDepth = Math.max(2, Math.round(extrudeSteps * 0.72));
+          for (let step = bevelDepth; step >= 1; step--) {
+            ctx.strokeText(lineText, step * 0.25, step * 0.95);
+            ctx.fillText(lineText, step * 0.25, step * 0.95);
+          }
+          ctx.restore();
+        } else if (scaledOutline > 0) {
+          ctx.save();
+          if (style.shadowBlur > 0) {
             ctx.shadowColor = style.shadowColor;
             ctx.shadowBlur = style.shadowBlur * avgScale;
             ctx.shadowOffsetX = style.shadowOffsetX * avgScale;
             ctx.shadowOffsetY = style.shadowOffsetY * avgScale;
           }
           ctx.strokeStyle = style.outlineColor;
-          ctx.lineWidth = scaledOutline * 2.1;
-          ctx.strokeText(lineText, anchorX, y);
+          ctx.lineWidth = scaledOutline * 2.2;
+          ctx.strokeText(lineText, 0, 0);
           ctx.restore();
         }
 
-        // Pass 3: Metallic vertical gradient fill (Line 1 Gold / Primary, Line 2 Silver-White / Secondary)
-        const useLine2 = i > 0 && style.line2GradientTop && style.line2GradientBottom;
+        // Layer 3: Crisp thin dark inner rim around the bright metallic face
+        if (extrudeSteps > 0 && scaledOutline > 0) {
+          ctx.save();
+          ctx.strokeStyle = style.outlineColor;
+          ctx.lineWidth = Math.max(1.8, scaledOutline * 0.55);
+          ctx.strokeText(lineText, 0, 0);
+          ctx.restore();
+        }
+
+        // Layer 4: Multi-stop Metallic Gradient Fill (Bright Gold on Line 1, Pure Silver-White on Line 2)
         const gradTop = useLine2 ? style.line2GradientTop : style.gradientTop;
+        const gradMid = !useLine2 ? style.gradientMid : undefined;
         const gradBottom = useLine2 ? style.line2GradientBottom : style.gradientBottom;
 
         if (gradTop && gradBottom) {
-          const textGrad = ctx.createLinearGradient(0, y - fontSize * 0.55, 0, y + fontSize * 0.55);
+          const textGrad = ctx.createLinearGradient(0, -fontSize * 0.52, 0, fontSize * 0.52);
           textGrad.addColorStop(0, gradTop);
-          textGrad.addColorStop(0.55, gradTop);
+          textGrad.addColorStop(0.48, gradMid ?? gradTop);
           textGrad.addColorStop(1, gradBottom);
           ctx.fillStyle = textGrad;
         } else {
           ctx.fillStyle = style.color;
         }
-        ctx.fillText(lineText, anchorX, y);
+        ctx.fillText(lineText, 0, 0);
 
-        // Pass 4: Subtle glossy inner top-rim highlight for 3D cinema finish
+        // Layer 5: Subtle glossy top specular shine
         if (extrudeSteps > 0) {
           ctx.save();
-          ctx.globalAlpha = 0.22;
+          ctx.globalAlpha = 0.25;
           ctx.fillStyle = '#ffffff';
-          ctx.fillText(lineText, anchorX, y - Math.max(1, avgScale * 1.1));
+          ctx.fillText(lineText, 0, -Math.max(1, avgScale * 1.2));
           ctx.restore();
         }
+
+        ctx.restore();
       }
 
       ctx.restore();

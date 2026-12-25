@@ -1,3 +1,19 @@
+@font-face {
+  font-family: 'KhmerPosterMoul';
+  src: url('../assets/fonts/KhmerPosterMoul.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Koulen';
+  src: url('../assets/fonts/Koulen-Regular.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root,
 [data-theme='dark'] {
   --bg-app: #08101e;

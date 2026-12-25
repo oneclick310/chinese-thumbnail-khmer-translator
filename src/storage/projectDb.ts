@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   translationMode: 'auto',
   inpaintMethod: 'diffusion',
   maxWorkingDimension: getRecommendedMaxDimension(),
-  defaultFont: 'Kantumruy Pro',
+  defaultFont: 'KhmerPosterMoul',
   exportFormat: 'png',
   exportQuality: 0.92,
 };
