@@ -68,7 +68,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
   const [previewLayer, setPreviewLayer] = useState<PreviewLayer>('original');
-  const [inpaintPaddingPx, setInpaintPaddingPx] = useState<number>(4);
+  const [inpaintPaddingPx, setInpaintPaddingPx] = useState<number>(8);
 
   // Streamlined 1-click Convert & 6 Khmer Poster Variants state
   const [isConvertingOneClick, setIsConvertingOneClick] = useState(false);
@@ -511,21 +511,46 @@ export default function App() {
 
   const handleRegeneratePosters = useCallback(async () => {
     if (!selectedImage || anyBusy || selectedImage.regions.length === 0) return;
-    await buildSixPostersForImage(selectedImage, activePresetId ?? POSTER_PRESETS[0].id);
-  }, [activePresetId, anyBusy, buildSixPostersForImage, selectedImage]);
+    setIsGeneratingPosters(true);
+    try {
+      const cleanedUrl = await removeChineseTextFromImage(
+        selectedImage.originalDataUrl,
+        selectedImage.mimeType,
+        selectedImage.regions,
+        {
+          method: settings.inpaintMethod,
+          paddingPx: inpaintPaddingPx,
+        }
+      );
+      const updatedSnapshot: ProjectImage = {
+        ...selectedImage,
+        cleanedDataUrl: cleanedUrl,
+        regions: selectedImage.regions.map((r) => ({ ...r, removed: r.enabled })),
+      };
+      await buildSixPostersForImage(updatedSnapshot, activePresetId ?? POSTER_PRESETS[0].id);
+    } finally {
+      setIsGeneratingPosters(false);
+    }
+  }, [
+    activePresetId,
+    anyBusy,
+    buildSixPostersForImage,
+    inpaintPaddingPx,
+    selectedImage,
+    settings.inpaintMethod,
+  ]);
 
   /**
-   * Lets users type/edit Khmer title directly (e.g. if OCR missed calligraphic text or
-   * they want custom Cambodian wording) and immediately generates all 6 Khmer Posters!
+   * Lets users type/edit Khmer title directly or adjust the orange Chinese erasure box,
+   * then re-erases ALL Chinese text in that box and regenerates all 6 Khmer Posters!
    */
   const handleQuickApplyKhmerAndGeneratePosters = useCallback(async () => {
-    if (!selectedImage || !quickManualKhmer.trim() || anyBusy) return;
+    if (!selectedImage || anyBusy) return;
     setBannerMessage(null);
 
     const inputText = quickManualKhmer.trim();
-    // If the user typed Chinese into the quick box, auto-translate it to Khmer first!
     let finalKhmer = inputText;
-    if (/[\u3400-\u9FFF\uF900-\uFAFF]/.test(inputText)) {
+    if (inputText && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(inputText)) {
       const tr = await translateChineseToKhmer(inputText, settings.translationMode);
       finalKhmer = tr.khmerText;
       setQuickManualKhmer(finalKhmer);
@@ -533,11 +558,12 @@ export default function App() {
 
     let nextRegions = selectedImage.regions;
     if (nextRegions.length === 0) {
-      const boxWidth = Math.round(selectedImage.workingWidth * 0.84);
-      const boxHeight = Math.max(64, Math.round(selectedImage.workingHeight * 0.16));
+      if (!finalKhmer) return;
+      const boxWidth = Math.round(selectedImage.workingWidth * 0.88);
+      const boxHeight = Math.max(72, Math.round(selectedImage.workingHeight * 0.2));
       const box: BoundingBox = {
         x: Math.round((selectedImage.workingWidth - boxWidth) / 2),
-        y: Math.round(selectedImage.workingHeight * 0.74),
+        y: Math.round(selectedImage.workingHeight * 0.72),
         width: boxWidth,
         height: boxHeight,
       };
@@ -552,38 +578,56 @@ export default function App() {
           box,
           style: createDefaultKhmerStyle(boxHeight, settings.defaultFont),
           enabled: true,
-          removed: false,
+          removed: true,
         },
       ];
-    } else {
-      // Update first enabled region with the quick edited Khmer headline
+    } else if (finalKhmer) {
       const targetRegionId = selectedRegion?.id ?? nextRegions[0].id;
       nextRegions = nextRegions.map((r) =>
         r.id === targetRegionId
-          ? { ...r, khmerText: finalKhmer, translationSource: 'manual' }
+          ? { ...r, khmerText: finalKhmer, translationSource: 'manual', removed: r.enabled }
           : r
       );
     }
 
-    const updatedSnapshot: ProjectImage = {
-      ...selectedImage,
-      regions: nextRegions,
-    };
-    persistImageUpdate(selectedImage.id, (img) => ({
-      ...img,
-      regions: nextRegions,
-    }));
-    setShowQuickManualBox(false);
-    await buildSixPostersForImage(updatedSnapshot, activePresetId ?? POSTER_PRESETS[0].id);
+    setIsGeneratingPosters(true);
+    try {
+      const cleanedUrl = await removeChineseTextFromImage(
+        selectedImage.originalDataUrl,
+        selectedImage.mimeType,
+        nextRegions,
+        {
+          method: settings.inpaintMethod,
+          paddingPx: inpaintPaddingPx,
+        }
+      );
+
+      const updatedSnapshot: ProjectImage = {
+        ...selectedImage,
+        cleanedDataUrl: cleanedUrl,
+        regions: nextRegions,
+      };
+      persistImageUpdate(selectedImage.id, (img) => ({
+        ...img,
+        cleanedDataUrl: cleanedUrl,
+        regions: nextRegions,
+      }));
+      setShowQuickManualBox(false);
+      await buildSixPostersForImage(updatedSnapshot, activePresetId ?? POSTER_PRESETS[0].id);
+    } finally {
+      setIsGeneratingPosters(false);
+    }
   }, [
     activePresetId,
     anyBusy,
     buildSixPostersForImage,
+    inpaintPaddingPx,
     persistImageUpdate,
     quickManualKhmer,
     selectedImage,
     selectedRegion,
     settings.defaultFont,
+    settings.inpaintMethod,
     settings.translationMode,
   ]);
 
@@ -807,7 +851,9 @@ export default function App() {
       if (!selectedImage) return;
       persistImageUpdate(selectedImage.id, (img) => ({
         ...img,
-        regions: img.regions.map((r) => (r.id === regionId ? { ...r, box } : r)),
+        regions: img.regions.map((r) =>
+          r.id === regionId ? { ...r, box, originalBox: { ...box } } : r
+        ),
       }));
     },
     [persistImageUpdate, selectedImage]
@@ -1382,12 +1428,30 @@ export default function App() {
                           id="quick-update-posters-btn"
                           type="button"
                           className="btn btn-secondary"
-                          disabled={anyBusy || !quickManualKhmer.trim()}
+                          disabled={anyBusy || (!quickManualKhmer.trim() && selectedImage.regions.length === 0)}
                           onClick={handleQuickApplyKhmerAndGeneratePosters}
                         >
                           <Sparkles size={16} />
                           <span>{t.quickApplyPostersBtn}</span>
                         </button>
+                        {selectedImage.regions.length > 0 && (
+                          <button
+                            id="adjust-erase-area-btn"
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={anyBusy}
+                            onClick={() => {
+                              setPreviewLayer('original');
+                              setSelectedRegionId(selectedImage.regions[0].id);
+                            }}
+                          >
+                            <span>
+                              {settings.uiLanguage === 'km'
+                                ? 'កែប្រអប់លុបអក្សរចិន'
+                                : 'Adjust Erase Area'}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

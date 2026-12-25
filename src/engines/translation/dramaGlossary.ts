@@ -1,5 +1,5 @@
 /**
- * Curated offline Chinese drama, movie poster, and short-video thumbnail glossary.
+ * Curated offline Chinese drama, short-drama (短剧), and movie poster glossary.
  * Produces natural Cambodian viewer Khmer phrasing without needing any paid API.
  */
 export const DRAMA_PHRASE_GLOSSARY: Record<string, string> = {
@@ -11,13 +11,17 @@ export const DRAMA_PHRASE_GLOSSARY: Record<string, string> = {
   '先婚后爱': 'រៀបការមុន ស្រឡាញ់ក្រោយ',
   '闪婚': 'រៀបការភ្លាមៗ',
   '契约婚姻': 'អាពាហ៍ពិពាហ៍កិច្ចសន្យា',
+  '契约': 'កិច្ចសន្យា',
   '替嫁': 'រៀបការជំនួស',
   '隐婚': 'រៀបការលាក់បាំង',
+  '逃婚': 'រត់គេចពីមង្គលការ',
+  '退婚': 'ផ្តាច់ពាក្យ',
   '离婚': 'លែងលះ',
   '复婚': 'រៀបការវិញ',
   '追妻火葬场': 'តាមលួងប្រពន្ធវិញ',
   '重生': 'កើតជាថ្មី',
   '穿越': 'ឆ្លងភព',
+  '穿书': 'ឆ្លងចូលក្នុងរឿង',
   '复仇': 'សងសឹក',
   '逆袭': 'វាយបកឡើងវិញ',
   '打脸': 'វាយមុខវិញ',
@@ -36,6 +40,51 @@ export const DRAMA_PHRASE_GLOSSARY: Record<string, string> = {
   '宅斗': 'ជម្លោះគ្រួសារ',
   '年代': 'សម័យមុន',
   '民国': 'សម័យសាធារណរដ្ឋ',
+
+  // Modern viral short-drama (短剧) keywords
+  '减肥系男神': 'ប្រុសស្អាតប្រព័ន្ធសម្រកទម្ងន់',
+  '减肥系统': 'ប្រព័ន្ធសម្រកទម្ងន់',
+  '减肥': 'សម្រកទម្ងន់',
+  '减一斤': 'ស្រកមួយគីឡូ',
+  '瘦身': 'សម្រករាង',
+  '赚一个亿': 'រកបានមួយរយលាន',
+  '一个亿': 'មួយរយលាន',
+  '十个亿': 'មួយពាន់លាន',
+  '百亿': 'រាប់ពាន់លាន',
+  '千亿': 'មហាសេដ្ឋីពាន់លាន',
+  '暴富': 'ក្លាយជាអ្នកមានភ្លាមៗ',
+  '神豪': 'មហាសេដ្ឋីទេព',
+  '系统': 'ប្រព័ន្ធអច្ឆរិយៈ',
+  '系': 'ប្រព័ន្ធ',
+  '马甲': 'អត្តសញ្ញាណសម្ងាត់',
+  '团宠': 'អ្នកគ្រប់គ្នាស្រឡាញ់',
+  '心尖宠': 'សំណព្វចិត្ត',
+  '掌心宠': 'ថ្នាក់ថ្នមក្នុងដៃ',
+  '白月光': 'ស្នេហ៍ដំបូងក្នុងចិត្ត',
+  '替身': 'អ្នកជំនួស',
+  '小娇妻': 'ភរិយាតូចគួរឱ្យស្រឡាញ់',
+  '大叔': 'លោកពូសង្ហា',
+  '校花': 'ស្រីស្អាតប្រចាំសាលា',
+  '校草': 'ប្រុសស្អាតប្រចាំសាលា',
+  '学霸': 'សិស្សពូកែ',
+  '女配': 'តួរងស្រី',
+  '反派': 'តួចិត្តអាក្រក់',
+  '奶爸': 'ប៉ាកំពូលស្នេហ៍',
+  '战尊': 'កំពូលទេពសង្គ្រាម',
+  '医圣': 'កំពូលគ្រូពេទ្យទេព',
+  '仙帝': 'អធិរាជទេវតា',
+  '至尊': 'កំពូលអធិរាជ',
+  '无敌': 'គ្មានគូប្រៀប',
+  '下山': 'ចុះពីភ្នំ',
+  '出狱': 'ចេញពីគុក',
+  '鉴宝': 'មើលវត្ថុបុរាណ',
+  '赌石': 'ភ្នាល់ថ្មត្បូង',
+  '外卖': 'អ្នកដឹកជញ្ជូន',
+  '保安': 'សន្តិសុខ',
+  '保镖': 'អង្គរក្ស',
+  '秘书': 'លេខា',
+  '助理': 'ជំនួយការ',
+  '实习生': 'អ្នកហាត់ការ',
 
   // Popular character titles
   '战神': 'ទេពសង្គ្រាម',
@@ -141,7 +190,7 @@ export const DRAMA_PHRASE_GLOSSARY: Record<string, string> = {
   '英雄': 'វីរបុរស',
   '女王': 'ម្ចាស់ក្សត្រី',
   '女神': 'ទេពធីតា',
-  '男神': 'ប្រុសស្អាត',
+  '男神': 'ប្រុសស្អាតទេវបុត្រ',
   '美女': 'ស្រីស្អាត',
   '帅哥': 'ប្រុសសង្ហា',
   '妹妹': 'ប្អូនស្រី',
@@ -158,6 +207,9 @@ export const DRAMA_PHRASE_GLOSSARY: Record<string, string> = {
   '千年': 'មួយពាន់ឆ្នាំ',
   '今生': 'ជាតិនេះ',
   '前世': 'ជាតិមុន',
+  '赚': 'រកបាន',
+  '亿': 'រយលាន',
+  '万': 'ម៉ឺន',
 };
 
 const CHINESE_NUMERALS: Record<string, string> = {
@@ -231,14 +283,23 @@ export function translateEpisodePatterns(input: string): { text: string; matched
   return { text, matched };
 }
 
-// Sort phrases longest-first for greedy matching
+/**
+ * Strips any remaining CJK Chinese characters so finished Khmer posters NEVER display
+ * leftover raw Chinese characters.
+ */
+export function stripLeftoverChinese(text: string): string {
+  return text
+    .replace(/[\u3400-\u9FFF\uF900-\uFAFF\u3000-\u303F]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 const SORTED_GLOSSARY_KEYS = Object.keys(DRAMA_PHRASE_GLOSSARY).sort(
   (a, b) => b.length - a.length
 );
 
 /**
  * Offline deterministic phrase translation using our curated drama glossary.
- * Returns both the translated string and how much of the Chinese text was matched.
  */
 export function translateWithOfflineGlossary(chineseInput: string): {
   khmer: string;
@@ -250,7 +311,6 @@ export function translateWithOfflineGlossary(chineseInput: string): {
     return { khmer: '', exactMatch: true, coverageRatio: 1 };
   }
 
-  // Direct full-phrase match
   if (DRAMA_PHRASE_GLOSSARY[cleaned]) {
     return {
       khmer: DRAMA_PHRASE_GLOSSARY[cleaned],
@@ -262,7 +322,6 @@ export function translateWithOfflineGlossary(chineseInput: string): {
   const epPass = translateEpisodePatterns(cleaned);
   let working = epPass.text;
 
-  // Check if episode pattern alone resolved all Chinese characters
   if (epPass.matched && !/[\u3400-\u9FFF\uF900-\uFAFF]/.test(working)) {
     return { khmer: working.trim(), exactMatch: true, coverageRatio: 1 };
   }

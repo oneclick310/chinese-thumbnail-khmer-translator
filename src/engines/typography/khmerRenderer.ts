@@ -1,4 +1,5 @@
 import type { AspectRatioPreset, ProjectImage, TextRegion } from '../../types';
+import { stripLeftoverChinese } from '../translation/dramaGlossary';
 
 export interface RenderDimensions {
   canvasWidth: number;
@@ -230,7 +231,9 @@ export async function renderKhmerThumbnail(
   options?: { format?: 'png' | 'jpeg'; quality?: number }
 ): Promise<string> {
   const baseSource = image.cleanedDataUrl ?? image.originalDataUrl;
-  const enabledRegions = image.regions.filter((r) => r.enabled && r.khmerText.trim().length > 0);
+  const enabledRegions = image.regions.filter(
+    (r) => r.enabled && stripLeftoverChinese(r.khmerText).length > 0
+  );
 
   await ensureKhmerFontsLoaded(enabledRegions);
 
@@ -294,9 +297,10 @@ export async function renderKhmerThumbnail(
     const scaleY = dims.drawHeight / image.workingHeight;
     const avgScale = (scaleX + scaleY) / 2;
 
-    // 3. Render each enabled Khmer text region
+    // 3. Render each enabled Khmer text region (strictly Khmer only — zero Chinese characters)
     for (const region of enabledRegions) {
-      const text = region.khmerText.trim();
+      const text = stripLeftoverChinese(region.khmerText);
+      if (!text) continue;
       const style = region.style;
 
       const rx = dims.drawX + region.box.x * scaleX;
