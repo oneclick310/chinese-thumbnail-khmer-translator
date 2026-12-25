@@ -1,4 +1,14 @@
-import { Check, Download, Loader2, RefreshCw, Share, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Check,
+  Download,
+  Loader2,
+  Maximize2,
+  RefreshCw,
+  Share,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { GeneratedPosterVariant, PosterPreset } from '../engines/typography/posterPresets';
 import type { UILanguage } from '../types';
 import type { UITranslations } from '../i18n/translations';
@@ -31,6 +41,8 @@ export function PosterGallery({
   onDownloadPng,
   onDownloadJpg,
 }: PosterGalleryProps) {
+  const [zoomedVariant, setZoomedVariant] = useState<GeneratedPosterVariant | null>(null);
+
   if (!isGenerating && variants.length === 0) return null;
 
   const canShare = supportsNativeFileShare();
@@ -66,22 +78,49 @@ export function PosterGallery({
         <div className="poster-grid">
           {variants.map((variant) => {
             const isSelected = variant.preset.id === selectedPresetId;
+            const title =
+              uiLanguage === 'km' ? variant.preset.nameKm : variant.preset.nameEn;
+            const fontBadge =
+              uiLanguage === 'km' ? variant.preset.badgeKm : variant.preset.badgeEn;
+
             return (
-              <button
+              <div
                 key={variant.preset.id}
                 id={`poster-card-${variant.preset.id}`}
-                type="button"
+                role="button"
+                tabIndex={0}
                 className={`poster-card ${isSelected ? 'poster-card--selected' : ''}`}
                 onClick={() => onSelectPreset(variant.preset, variant.dataUrl)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectPreset(variant.preset, variant.dataUrl);
+                  }
+                }}
                 aria-pressed={isSelected}
               >
                 <div className="poster-card-thumb-wrap">
                   <img
                     src={variant.dataUrl}
-                    alt={uiLanguage === 'km' ? variant.preset.nameKm : variant.preset.nameEn}
+                    alt={title}
                     className="poster-card-thumb"
                     loading="lazy"
                   />
+
+                  <button
+                    type="button"
+                    className="poster-zoom-btn"
+                    title={uiLanguage === 'km' ? 'មើលធំពេញអេក្រង់' : 'Full preview'}
+                    aria-label={uiLanguage === 'km' ? 'មើលធំពេញអេក្រង់' : 'Full preview'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectPreset(variant.preset, variant.dataUrl);
+                      setZoomedVariant(variant);
+                    }}
+                  >
+                    <Maximize2 size={14} />
+                  </button>
+
                   {isSelected && (
                     <span className="poster-selected-check" aria-label="Selected">
                       <Check size={15} />
@@ -90,17 +129,15 @@ export function PosterGallery({
                 </div>
 
                 <div className="poster-card-meta">
-                  <strong className="poster-card-title">
-                    {uiLanguage === 'km' ? variant.preset.nameKm : variant.preset.nameEn}
-                  </strong>
+                  <strong className="poster-card-title">{title}</strong>
                   <span
                     className="poster-card-font"
                     style={{ fontFamily: `'${variant.preset.fontFamily}', sans-serif` }}
                   >
-                    {uiLanguage === 'km' ? variant.preset.badgeKm : variant.preset.badgeEn}
+                    {fontBadge}
                   </span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -140,6 +177,86 @@ export function PosterGallery({
             <Download size={16} />
             <span>{t.downloadJpgBtn}</span>
           </button>
+        </div>
+      )}
+
+      {/* Full-Screen Poster Preview Lightbox */}
+      {zoomedVariant && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            uiLanguage === 'km'
+              ? zoomedVariant.preset.nameKm
+              : zoomedVariant.preset.nameEn
+          }
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomedVariant(null);
+          }}
+        >
+          <div className="lightbox-card">
+            <header className="modal-header">
+              <h2>
+                {uiLanguage === 'km'
+                  ? zoomedVariant.preset.nameKm
+                  : zoomedVariant.preset.nameEn}
+              </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setZoomedVariant(null)}
+                aria-label={t.close}
+              >
+                <X size={18} />
+                <span>{t.close}</span>
+              </button>
+            </header>
+
+            <div className="lightbox-stage">
+              <img
+                src={zoomedVariant.dataUrl}
+                alt={
+                  uiLanguage === 'km'
+                    ? zoomedVariant.preset.nameKm
+                    : zoomedVariant.preset.nameEn
+                }
+                className="lightbox-img"
+              />
+            </div>
+
+            <div className="lightbox-footer">
+              {canShare && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isExporting}
+                  onClick={onSaveIphonePhotos}
+                >
+                  <Share size={16} />
+                  <span>{t.saveIphonePhotosBtn}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isExporting}
+                onClick={onDownloadPng}
+              >
+                <Download size={16} />
+                <span>{t.downloadPngBtn}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isExporting}
+                onClick={onDownloadJpg}
+              >
+                <Download size={16} />
+                <span>{t.downloadJpgBtn}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

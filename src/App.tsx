@@ -60,6 +60,7 @@ import { InpaintToolbar } from './components/InpaintToolbar';
 import { KhmerStylePanel } from './components/KhmerStylePanel';
 import { BatchExportBar } from './components/BatchExportBar';
 import { SettingsModal } from './components/SettingsModal';
+import appLogo from './assets/app-logo.png';
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -1207,7 +1208,7 @@ export default function App() {
       <header className="top-nav">
         <div className="brand-group">
           <img
-            src="./icons/icon-192.png"
+            src={appLogo}
             alt="App Icon"
             className="brand-logo"
             width={38}
