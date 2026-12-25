@@ -228,14 +228,50 @@ export function applyPosterPresetToRegions(
   regions: TextRegion[],
   preset: PosterPreset
 ): TextRegion[] {
-  return regions.map((region) => ({
-    ...region,
-    style: {
-      ...region.style,
-      ...preset.style,
-      fontSize: region.style.fontSize,
-    },
-  }));
+  if (regions.length === 0) return [];
+
+  // Identify the largest enabled region as the Main Title (gets full 3D Brush-Slash Banner)
+  let primaryIndex = 0;
+  let maxArea = -1;
+  regions.forEach((r, idx) => {
+    const area = r.box.width * r.box.height;
+    if (r.enabled && area > maxArea) {
+      maxArea = area;
+      primaryIndex = idx;
+    }
+  });
+
+  return regions.map((region, idx) => {
+    const isPrimary = idx === primaryIndex;
+    if (isPrimary) {
+      return {
+        ...region,
+        style: {
+          ...region.style,
+          ...preset.style,
+          fontSize: region.style.fontSize,
+        },
+      };
+    }
+
+    // Secondary Chinese badges/subtitles get matching Khmer font & 3D metallic colors
+    // with a clean proportional translucent pill instead of a huge brush banner!
+    return {
+      ...region,
+      style: {
+        ...region.style,
+        ...preset.style,
+        fontSize: region.style.fontSize,
+        bannerStyle: 'none',
+        tiltDeg: 0,
+        lightFlare: false,
+        extrudeDepth: 3,
+        outlineWidth: 3,
+        backgroundPill: true,
+        backgroundPillColor: 'rgba(9, 17, 31, 0.78)',
+      },
+    };
+  });
 }
 
 export async function generateAllPosterVariants(

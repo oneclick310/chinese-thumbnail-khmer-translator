@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -1406,57 +1407,101 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Quick inline Khmer headline editor showing detected Chinese -> Khmer */}
-                  {(showQuickManualBox || activeVariants.length > 0) && (
+                  {/* Quick inline Khmer editor showing ALL detected Chinese regions -> Khmer */}
+                  {(showQuickManualBox || activeVariants.length > 0 || selectedImage.regions.length > 0) && (
                     <div className="quick-khmer-edit">
-                      {selectedImage.regions[0]?.chineseText && (
-                        <div className="detected-cn-badge">
-                          <span>
-                            {settings.uiLanguage === 'km' ? 'អក្សរចិនដែលអានបាន៖ ' : 'Detected Chinese: '}
-                          </span>
-                          <strong>
-                            {selectedImage.regions[0].chineseText.replace(/\n/g, ' / ')}
-                          </strong>
-                        </div>
+                      {selectedImage.regions.length > 0 ? (
+                        <>
+                          <div className="quick-region-list">
+                            {selectedImage.regions.map((region, idx) => (
+                              <div key={region.id} className="quick-region-item">
+                                <div className="quick-region-header">
+                                  <span className="detected-cn-badge">
+                                    <strong>#{idx + 1}</strong>{' '}
+                                    {region.chineseText
+                                      ? region.chineseText.replace(/\n/g, ' / ')
+                                      : settings.uiLanguage === 'km'
+                                        ? 'អក្សរខ្មែរបន្ថែមដោយដៃ'
+                                        : 'Manual text'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="mini-icon-btn mini-icon-btn--danger"
+                                    title={t.deleteRegion}
+                                    disabled={anyBusy}
+                                    onClick={() => handleDeleteRegion(region.id)}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={region.khmerText}
+                                  placeholder={t.khmerPlaceholder}
+                                  onChange={(e) =>
+                                    handleUpdateRegion(region.id, {
+                                      khmerText: e.target.value,
+                                      translationSource: 'manual',
+                                    })
+                                  }
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="quick-khmer-row">
+                            <button
+                              id="quick-update-posters-btn"
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={anyBusy}
+                              onClick={handleRegeneratePosters}
+                            >
+                              <Sparkles size={16} />
+                              <span>{t.quickApplyPostersBtn}</span>
+                            </button>
+                            <button
+                              id="adjust-erase-area-btn"
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={anyBusy}
+                              onClick={() => {
+                                setPreviewLayer('original');
+                                setSelectedRegionId(selectedImage.regions[0].id);
+                              }}
+                            >
+                              <span>
+                                {settings.uiLanguage === 'km'
+                                  ? 'កែប្រអប់លុបអក្សរចិន'
+                                  : 'Adjust Erase Area'}
+                              </span>
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <label htmlFor="quick-khmer-input">{t.quickEditTitle}</label>
+                          <div className="quick-khmer-row">
+                            <textarea
+                              id="quick-khmer-input"
+                              rows={2}
+                              value={quickManualKhmer}
+                              placeholder={t.quickEditPlaceholder}
+                              onChange={(e) => setQuickManualKhmer(e.target.value)}
+                            />
+                            <button
+                              id="quick-update-posters-btn"
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={anyBusy || !quickManualKhmer.trim()}
+                              onClick={handleQuickApplyKhmerAndGeneratePosters}
+                            >
+                              <Sparkles size={16} />
+                              <span>{t.quickApplyPostersBtn}</span>
+                            </button>
+                          </div>
+                        </>
                       )}
-                      <label htmlFor="quick-khmer-input">{t.quickEditTitle}</label>
-                      <div className="quick-khmer-row">
-                        <textarea
-                          id="quick-khmer-input"
-                          rows={2}
-                          value={quickManualKhmer}
-                          placeholder={t.quickEditPlaceholder}
-                          onChange={(e) => setQuickManualKhmer(e.target.value)}
-                        />
-                        <button
-                          id="quick-update-posters-btn"
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={anyBusy || (!quickManualKhmer.trim() && selectedImage.regions.length === 0)}
-                          onClick={handleQuickApplyKhmerAndGeneratePosters}
-                        >
-                          <Sparkles size={16} />
-                          <span>{t.quickApplyPostersBtn}</span>
-                        </button>
-                        {selectedImage.regions.length > 0 && (
-                          <button
-                            id="adjust-erase-area-btn"
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={anyBusy}
-                            onClick={() => {
-                              setPreviewLayer('original');
-                              setSelectedRegionId(selectedImage.regions[0].id);
-                            }}
-                          >
-                            <span>
-                              {settings.uiLanguage === 'km'
-                                ? 'កែប្រអប់លុបអក្សរចិន'
-                                : 'Adjust Erase Area'}
-                            </span>
-                          </button>
-                        )}
-                      </div>
                     </div>
                   )}
                 </section>

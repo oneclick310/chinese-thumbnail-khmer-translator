@@ -7,12 +7,10 @@ export interface OcrProgressEvent {
   statusText: string;
 }
 
-interface DetectedTitleCandidate {
-  lines: string[];
-  chineseText: string;
-  confidence: number;
-  bbox: BoundingBox;
-  score: number;
+interface RawBoxLine {
+  text: string;
+  conf: number;
+  box: BoundingBox;
 }
 
 let activeWorker: Worker | null = null;
@@ -48,7 +46,7 @@ async function getOcrWorker(
       const isRecognizing = msg.status === 'recognizing text';
       activeProgressCallback({
         phase: isRecognizing ? 'recognizing' : 'loading',
-        progress: isRecognizing ? 25 + Math.round(pct * 0.55) : Math.round(pct * 0.25),
+        progress: isRecognizing ? 20 + Math.round(pct * 0.65) : Math.round(pct * 0.2),
         statusText: msg.status || 'Processing...',
       });
     },
@@ -79,7 +77,6 @@ export function cleanDetectedChineseLine(raw: string): string {
   return raw
     .replace(/\r/g, '')
     .replace(/([\u3400-\u9FFF\uF900-\uFAFF])\s+(?=[\u3400-\u9FFF\uF900-\uFAFF])/g, '$1')
-    // Strip leading/trailing noise symbols like "o。", "oo", "♡", "0", "|", "_" around CJK
     .replace(/^[^0-9\u3400-\u9FFF\uF900-\uFAFF]+/, '')
     .replace(/^[oO0]{1,3}[\s。.·•]+(?=[\u3400-\u9FFF\uF900-\uFAFF])/, '')
     .replace(/[^0-9\u3400-\u9FFF\uF900-\uFAFF?!！？]+$/, '')
@@ -87,10 +84,18 @@ export function cleanDetectedChineseLine(raw: string): string {
     .trim();
 }
 
+function overlapRatio(a: BoundingBox, b: BoundingBox): number {
+  const xO = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const yO = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  const inter = xO * yO;
+  if (inter <= 0) return 0;
+  const minArea = Math.min(a.width * a.height, b.width * b.height);
+  return inter / Math.max(1, minArea);
+}
+
 /**
- * Creates a clean SOLID-FILLED black-on-white binary canvas for bright white/gold
- * Chinese drama poster titles inside a vertical band [cropY0, cropY1].
- * Never hollows out bold strokes — proven to jump OCR accuracy from ~35% to ~80%+!
+ * Creates a clean SOLID-FILLED black-on-white binary canvas for bright white/gold/yellow
+ * Chinese text inside vertical band [cropY0, cropY1].
  */
 function buildSolidBrightBandCanvas(
   sourceCanvas: HTMLCanvasElement,
@@ -123,34 +128,28 @@ function buildSolidBrightBandCanvas(
     const mx = Math.max(r, g, b);
     const mn = Math.min(r, g, b);
 
-    // Classic Chinese drama poster bold white or bright golden-yellow lettering
-    const isBrightWhite = lum >= 220 && mx - mn <= 48;
-    const isBrightGold = r >= 210 && g >= 170 && b <= 130;
+    const isBrightWhite = lum >= 218 && mx - mn <= 50;
+    const isBrightGold = r >= 205 && g >= 165 && b <= 135;
     if (isBrightWhite || isBrightGold) {
       mask[i] = 1;
       fgCount++;
     }
   }
 
-  // Light 3x3 speckle removal: remove tiny isolated 1px dots while preserving all bold strokes
+  // Light 3x3 speckle removal to drop isolated bokeh dots while preserving bold strokes
   const cleaned = new Uint8Array(w * ch);
   for (let y = 1; y < ch - 1; y++) {
     const row = y * w;
     for (let x = 1; x < w - 1; x++) {
       const idx = row + x;
       if (mask[idx] === 0) continue;
-      const neighbors =
-        mask[idx - 1] +
-        mask[idx + 1] +
-        mask[idx - w] +
-        mask[idx + w];
+      const neighbors = mask[idx - 1] + mask[idx + 1] + mask[idx - w] + mask[idx + w];
       if (neighbors >= 2) {
         cleaned[idx] = 1;
       }
     }
   }
 
-  // Paint solid black letters on pure white padded canvas
   outCtx.fillStyle = '#ffffff';
   outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
 
@@ -180,31 +179,30 @@ function buildSolidBrightBandCanvas(
 }
 
 /**
- * Runs Tesseract on a cropped padded band canvas and extracts clean Chinese title lines
- * + their exact bounding box mapped back to full working image coordinates.
+ * Extracts all valid Chinese text lines from a Tesseract recognition pass.
  */
-async function recognizeBandCandidate(
+async function scanCanvasLines(
   worker: Worker,
-  bandCanvas: HTMLCanvasElement,
+  targetCanvas: HTMLCanvasElement,
   cropY0: number,
   padPx: number,
   scaleFactor: number,
   imgWidth: number,
   imgHeight: number,
   psm: PSM,
-  zoneBonus: number
-): Promise<DetectedTitleCandidate | null> {
+  minConf: number
+): Promise<RawBoxLine[]> {
   await worker.setParameters({
     tessedit_pageseg_mode: psm,
     preserve_interword_spaces: '0',
   });
 
-  const result = await worker.recognize(bandCanvas, undefined, {
+  const result = await worker.recognize(targetCanvas, undefined, {
     blocks: true,
     text: true,
   });
 
-  const validLines: Array<{ text: string; conf: number; box: BoundingBox }> = [];
+  const lines: RawBoxLine[] = [];
 
   for (const block of result.data.blocks ?? []) {
     for (const para of block.paragraphs ?? []) {
@@ -214,9 +212,10 @@ async function recognizeBandCandidate(
         if (cjkCount === 0) continue;
 
         const conf = Math.round(line.confidence ?? 0);
-        if (conf < 38) continue;
-        // Reject noisy single characters with mediocre confidence
-        if (cjkCount === 1 && conf < 70) continue;
+        if (conf < minConf) continue;
+
+        // Require high confidence for isolated 1-char detections to prevent sky/clothing noise
+        if (cjkCount === 1 && conf < 74) continue;
 
         const rawX0 = Math.max(0, line.bbox.x0 - padPx);
         const rawY0 = Math.max(0, line.bbox.y0 - padPx) + cropY0;
@@ -230,10 +229,10 @@ async function recognizeBandCandidate(
         const bw = x1 - x0;
         const bh = y1 - y0;
 
-        const minH = Math.max(16, Math.round(imgHeight * 0.025));
-        if (bh < minH || bw < 20) continue;
+        const minH = Math.max(15, Math.round(imgHeight * 0.02));
+        if (bh < minH || bw < 18) continue;
 
-        validLines.push({
+        lines.push({
           text: cleaned,
           conf,
           box: { x: x0, y: y0, width: bw, height: bh },
@@ -242,19 +241,60 @@ async function recognizeBandCandidate(
     }
   }
 
-  if (validLines.length === 0) return null;
+  return lines;
+}
 
-  // Sort top-to-bottom and merge close horizontal fragments on the same row
-  validLines.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
-  const grouped: typeof validLines = [];
-  for (const item of validLines) {
-    const prev = grouped[grouped.length - 1];
+/**
+ * Deduplicates overlapping detections across passes, preferring the detection with
+ * more Chinese characters and higher confidence.
+ */
+function deduplicateLines(allLines: RawBoxLine[]): RawBoxLine[] {
+  const result: RawBoxLine[] = [];
+
+  for (const cand of allLines) {
+    const idx = result.findIndex((existing) => overlapRatio(existing.box, cand.box) > 0.35);
+    if (idx === -1) {
+      result.push({ ...cand, box: { ...cand.box } });
+    } else {
+      const existing = result[idx];
+      const candScore = cjkCharCount(cand.text) * (cand.conf / 100);
+      const existScore = cjkCharCount(existing.text) * (existing.conf / 100);
+      if (candScore > existScore) {
+        result[idx] = { ...cand, box: { ...cand.box } };
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * First merges fragments on the same horizontal row, then groups vertically adjacent
+ * lines belonging to the same text block (e.g. a 2-line poster title), while keeping
+ * separate Chinese text blocks in different parts of the image as distinct regions!
+ */
+function clusterIntoChineseBlocks(
+  lines: RawBoxLine[],
+  imgWidth: number,
+  imgHeight: number
+): Array<{ text: string; conf: number; box: BoundingBox }> {
+  if (lines.length === 0) return [];
+
+  // Step 1: Merge same-row horizontal fragments
+  const sorted = [...lines].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  const rows: RawBoxLine[] = [];
+
+  for (const item of sorted) {
+    const prev = rows[rows.length - 1];
     if (prev) {
       const avgH = (prev.box.height + item.box.height) / 2;
       const sameRow =
         Math.abs(prev.box.y + prev.box.height / 2 - (item.box.y + item.box.height / 2)) <
-        avgH * 0.5;
-      if (sameRow) {
+        avgH * 0.48;
+      const horizGap = item.box.x - (prev.box.x + prev.box.width);
+      const nearHoriz = horizGap >= -avgH * 0.6 && horizGap < avgH * 2.0;
+
+      if (sameRow && nearHoriz) {
         const minX = Math.min(prev.box.x, item.box.x);
         const minY = Math.min(prev.box.y, item.box.y);
         const maxX = Math.max(prev.box.x + prev.box.width, item.box.x + item.box.width);
@@ -265,54 +305,69 @@ async function recognizeBandCandidate(
         continue;
       }
     }
-    grouped.push({ ...item, box: { ...item.box } });
+    rows.push({ ...item, box: { ...item.box } });
   }
 
-  // Keep only lines belonging to the dominant title cluster (drop distant small noise)
-  const maxLineHeight = Math.max(...grouped.map((g) => g.box.height));
-  const titleLines = grouped.filter(
-    (g) => g.box.height >= maxLineHeight * 0.42 && (cjkCharCount(g.text) >= 2 || g.conf >= 72)
-  );
-  const finalLines = titleLines.length > 0 ? titleLines : grouped;
+  // Step 2: Group vertically stacked lines that belong to the same Chinese text block
+  const blocks: RawBoxLine[][] = [];
+  for (const row of rows) {
+    let placed = false;
+    for (const block of blocks) {
+      const last = block[block.length - 1];
+      const maxH = Math.max(last.box.height, row.box.height);
+      const vGap = row.box.y - (last.box.y + last.box.height);
 
-  const minX = Math.min(...finalLines.map((l) => l.box.x));
-  const minY = Math.min(...finalLines.map((l) => l.box.y));
-  const maxX = Math.max(...finalLines.map((l) => l.box.x + l.box.width));
-  const maxY = Math.max(...finalLines.map((l) => l.box.y + l.box.height));
+      // Horizontal overlap / alignment check so left-corner and right-corner tags stay separate
+      const overlapX =
+        Math.min(last.box.x + last.box.width, row.box.x + row.box.width) -
+        Math.max(last.box.x, row.box.x);
+      const similarCenter =
+        Math.abs(
+          last.box.x + last.box.width / 2 - (row.box.x + row.box.width / 2)
+        ) < imgWidth * 0.25;
 
-  const linesText = finalLines.map((l) => l.text);
-  const totalCjk = linesText.reduce((s, l) => s + cjkCharCount(l), 0);
-  const avgConf = Math.round(
-    finalLines.reduce((s, l) => s + l.conf, 0) / finalLines.length
-  );
-
-  // Add comfortable padding around the Chinese title to cover glow/outlines & Douyin heart icon
-  const padX = Math.round(imgWidth * 0.035);
-  const padY = Math.round(imgHeight * 0.02);
-  let bx0 = Math.max(0, minX - padX);
-  const by0 = Math.max(0, minY - padY);
-  const bx1 = Math.min(imgWidth, maxX + padX);
-  const by1 = Math.min(imgHeight, maxY + padY);
-
-  // If this is a bottom title close to the left corner, extend left slightly to also wipe Douyin ♡ 0 icon
-  if (by1 > imgHeight * 0.82 && bx0 < imgWidth * 0.3) {
-    bx0 = Math.max(0, Math.round(imgWidth * 0.02));
+      if (vGap <= maxH * 0.95 && (overlapX > 0 || similarCenter)) {
+        block.push(row);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      blocks.push([row]);
+    }
   }
 
-  const score = totalCjk * (avgConf / 100) * zoneBonus;
+  // Build final padded block boxes
+  return blocks.map((block) => {
+    const minX = Math.min(...block.map((l) => l.box.x));
+    const minY = Math.min(...block.map((l) => l.box.y));
+    const maxX = Math.max(...block.map((l) => l.box.x + l.box.width));
+    const maxY = Math.max(...block.map((l) => l.box.y + l.box.height));
 
-  return {
-    lines: linesText,
-    chineseText: linesText.join('\n'),
-    confidence: avgConf,
-    bbox: {
-      x: bx0,
-      y: by0,
-      width: Math.max(40, bx1 - bx0),
-      height: Math.max(30, by1 - by0),
-    },
-    score,
-  };
+    const padX = Math.round(imgWidth * 0.028);
+    const padY = Math.round(imgHeight * 0.016);
+    let bx0 = Math.max(0, minX - padX);
+    const by0 = Math.max(0, minY - padY);
+    const bx1 = Math.min(imgWidth, maxX + padX);
+    const by1 = Math.min(imgHeight, maxY + padY);
+
+    // Wipe adjacent Douyin ♡ 0 icon at bottom-left if bottom title sits right next to it
+    if (by1 > imgHeight * 0.82 && bx0 < imgWidth * 0.3 && maxX - minX > imgWidth * 0.35) {
+      bx0 = Math.max(0, Math.round(imgWidth * 0.02));
+    }
+
+    const avgConf = Math.round(block.reduce((s, l) => s + l.conf, 0) / block.length);
+    return {
+      text: block.map((l) => l.text).join('\n'),
+      conf: avgConf,
+      box: {
+        x: bx0,
+        y: by0,
+        width: Math.max(36, bx1 - bx0),
+        height: Math.max(24, by1 - by0),
+      },
+    };
+  });
 }
 
 async function prepareOcrCanvas(
@@ -326,7 +381,6 @@ async function prepareOcrCanvas(
   });
 
   const longest = Math.max(img.naturalWidth, img.naturalHeight);
-  // Ensure small Douyin/TikTok screenshots (e.g. 409x571) get clean 1.5x upscaling for crisp strokes
   const scaleFactor = longest < 800 ? 1.5 : 1;
   const w = Math.round(img.naturalWidth * scaleFactor);
   const h = Math.round(img.naturalHeight * scaleFactor);
@@ -350,7 +404,7 @@ export function createDefaultKhmerStyle(
   boxHeight: number,
   defaultFont: KhmerFontFamily
 ): KhmerTextStyle {
-  const estimatedSize = Math.max(22, Math.min(96, Math.round(boxHeight * 0.55)));
+  const estimatedSize = Math.max(20, Math.min(96, Math.round(boxHeight * 0.55)));
   return {
     fontFamily: defaultFont,
     fontSize: estimatedSize,
@@ -371,11 +425,10 @@ export function createDefaultKhmerStyle(
 }
 
 /**
- * High-Accuracy Title-Only Chinese Drama Poster OCR:
- * 1. Isolates solid-filled bright white/gold title letters in the Bottom Title Band (55%..100%)
- *    and Top Title Band (0%..42%) as crisp black-on-white blocks (eliminates plaid/bg noise!).
- * 2. Falls back to clean RGB full-image OCR for dark-on-light or non-white/gold titles.
- * 3. Selects ONLY the primary drama title (zero sky/shirt noise!) and cleanly removes Douyin ♡ 0 artifacts.
+ * Full-Image Multi-Zone Chinese Text Detector:
+ * Scans Bottom band, Top band, Middle band (solid bright white/gold text masks) PLUS
+ * full-image clean RGB (for dark/colored Chinese text on banners/badges) so EVERY
+ * genuine Chinese text region anywhere on the poster is detected and translated to Khmer!
  */
 export async function detectChineseTextRegions(
   imageDataUrl: string,
@@ -394,20 +447,19 @@ export async function detectChineseTextRegions(
 
   try {
     const worker = await getOcrWorker(ocrLang, onProgress);
-    const candidates: DetectedTitleCandidate[] = [];
+    const collectedLines: RawBoxLine[] = [];
 
-    // Pass 1: Bottom Title Band (y: 55%..100%) — #1 location for Douyin/short-drama posters!
+    // Pass 1: Bottom Bright Band (y: 55%..100%)
     onProgress?.({
       phase: 'recognizing',
-      progress: 35,
-      statusText: 'Scanning bottom drama title band...',
+      progress: 24,
+      statusText: 'Scanning bottom Chinese text...',
     });
     const botY0 = Math.floor(h * 0.55);
     const botMask = buildSolidBrightBandCanvas(canvas, botY0, h, padPx);
     tempCanvases.push(botMask.canvas);
-
-    if (botMask.foregroundRatio >= 0.008 && botMask.foregroundRatio <= 0.65) {
-      const botCand = await recognizeBandCandidate(
+    if (botMask.foregroundRatio >= 0.006 && botMask.foregroundRatio <= 0.65) {
+      const botLines = await scanCanvasLines(
         worker,
         botMask.canvas,
         botY0,
@@ -416,84 +468,81 @@ export async function detectChineseTextRegions(
         imgWidth,
         imgHeight,
         PSM.SINGLE_BLOCK,
-        1.45
+        42
       );
-      if (botCand) candidates.push(botCand);
+      collectedLines.push(...botLines);
     }
 
-    // Pass 2: Top Title Band (y: 0%..44%) — common on YouTube / horizontal drama thumbnails!
-    const topBestSoFar = candidates[0];
-    if (!topBestSoFar || topBestSoFar.confidence < 72 || cjkCharCount(topBestSoFar.chineseText) < 4) {
-      onProgress?.({
-        phase: 'recognizing',
-        progress: 62,
-        statusText: 'Scanning top title band...',
-      });
-      const topY1 = Math.ceil(h * 0.44);
-      const topMask = buildSolidBrightBandCanvas(canvas, 0, topY1, padPx);
-      tempCanvases.push(topMask.canvas);
-
-      if (topMask.foregroundRatio >= 0.008 && topMask.foregroundRatio <= 0.65) {
-        const topCand = await recognizeBandCandidate(
-          worker,
-          topMask.canvas,
-          0,
-          padPx,
-          scaleFactor,
-          imgWidth,
-          imgHeight,
-          PSM.SINGLE_BLOCK,
-          1.2
-        );
-        if (topCand) candidates.push(topCand);
-      }
-    }
-
-    // Pass 3: Clean full-image RGB fallback (for dark text on light background or colored non-white titles)
-    const bestBright = [...candidates].sort((a, b) => b.score - a.score)[0];
-    if (!bestBright || bestBright.confidence < 62 || cjkCharCount(bestBright.chineseText) < 3) {
-      onProgress?.({
-        phase: 'recognizing',
-        progress: 82,
-        statusText: 'Running full-image fallback scan...',
-      });
-      const rgbCand = await recognizeBandCandidate(
+    // Pass 2: Top Bright Band (y: 0%..45%)
+    onProgress?.({
+      phase: 'recognizing',
+      progress: 50,
+      statusText: 'Scanning top Chinese text...',
+    });
+    const topY1 = Math.ceil(h * 0.45);
+    const topMask = buildSolidBrightBandCanvas(canvas, 0, topY1, padPx);
+    tempCanvases.push(topMask.canvas);
+    if (topMask.foregroundRatio >= 0.006 && topMask.foregroundRatio <= 0.65) {
+      const topLines = await scanCanvasLines(
         worker,
-        canvas,
+        topMask.canvas,
         0,
-        0,
+        padPx,
         scaleFactor,
         imgWidth,
         imgHeight,
         PSM.SPARSE_TEXT,
-        1.0
+        46
       );
-      if (rgbCand) candidates.push(rgbCand);
+      collectedLines.push(...topLines);
     }
+
+    // Pass 3: Full-Image Clean RGB (catches dark text on bright ribbons, colored Chinese badges, middle text!)
+    onProgress?.({
+      phase: 'recognizing',
+      progress: 76,
+      statusText: 'Scanning all remaining Chinese text on image...',
+    });
+    const rgbLines = await scanCanvasLines(
+      worker,
+      canvas,
+      0,
+      0,
+      scaleFactor,
+      imgWidth,
+      imgHeight,
+      PSM.SPARSE_TEXT,
+      54
+    );
+    collectedLines.push(...rgbLines);
 
     onProgress?.({
       phase: 'parsing',
-      progress: 96,
-      statusText: 'Finalizing poster title...',
+      progress: 95,
+      statusText: 'Grouping all Chinese text regions...',
     });
 
-    candidates.sort((a, b) => b.score - a.score);
-    const winner = candidates[0];
-    if (!winner) return [];
+    const uniqueLines = deduplicateLines(collectedLines);
+    const blocks = clusterIntoChineseBlocks(uniqueLines, imgWidth, imgHeight);
 
-    return [
-      {
-        id: `title_${Date.now()}`,
-        chineseText: winner.chineseText,
-        khmerText: '',
-        confidence: winner.confidence,
-        originalBox: { ...winner.bbox },
-        box: { ...winner.bbox },
-        style: createDefaultKhmerStyle(winner.bbox.height, defaultFont),
-        enabled: true,
-        removed: false,
-      },
-    ];
+    // Order with largest primary title block first, then remaining Chinese regions top-to-bottom
+    const sortedBlocks = [...blocks].sort((a, b) => {
+      const areaA = a.box.width * a.box.height;
+      const areaB = b.box.width * b.box.height;
+      return areaB - areaA;
+    });
+
+    return sortedBlocks.map((block, index) => ({
+      id: `region_${Date.now()}_${index}`,
+      chineseText: block.text,
+      khmerText: '',
+      confidence: block.conf,
+      originalBox: { ...block.box },
+      box: { ...block.box },
+      style: createDefaultKhmerStyle(block.box.height, defaultFont),
+      enabled: true,
+      removed: false,
+    }));
   } finally {
     canvas.width = 0;
     canvas.height = 0;

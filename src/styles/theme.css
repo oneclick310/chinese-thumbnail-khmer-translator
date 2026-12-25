@@ -1543,12 +1543,51 @@ textarea {
   flex-wrap: wrap;
 }
 
+.quick-region-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quick-region-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-region-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quick-region-item textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.quick-region-item textarea:focus {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
+}
+
 .detected-cn-badge {
-  padding: 7px 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
   border-radius: 10px;
   background: var(--brand-soft);
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   line-height: 1.4;
 }
 
