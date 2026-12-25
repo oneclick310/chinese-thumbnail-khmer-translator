@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Globe, Moon, Settings as SettingsIcon, Sun, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Globe,
+  Loader2,
+  Moon,
+  Settings as SettingsIcon,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { UI_TEXT } from './i18n/translations';
 import {
   clearAllImagesFromDb,
@@ -31,9 +44,17 @@ import {
 import { translateChineseToKhmer } from './engines/translation/chineseToKhmer';
 import { removeChineseTextFromImage } from './engines/inpainting/textInpainter';
 import { renderKhmerThumbnail } from './engines/typography/khmerRenderer';
+import {
+  applyPosterPresetToRegions,
+  generateAllPosterVariants,
+  POSTER_PRESETS,
+  type GeneratedPosterVariant,
+  type PosterPreset,
+} from './engines/typography/posterPresets';
 import { UploadZone } from './components/UploadZone';
 import { ImageQueue } from './components/ImageQueue';
 import { ImagePreview, type PreviewLayer } from './components/ImagePreview';
+import { PosterGallery } from './components/PosterGallery';
 import { OcrTranslationPanel } from './components/OcrTranslationPanel';
 import { InpaintToolbar } from './components/InpaintToolbar';
 import { KhmerStylePanel } from './components/KhmerStylePanel';
@@ -47,6 +68,19 @@ export default function App() {
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
   const [previewLayer, setPreviewLayer] = useState<PreviewLayer>('original');
   const [inpaintPaddingPx, setInpaintPaddingPx] = useState<number>(4);
+
+  // Streamlined 1-click Convert & 6 Khmer Poster Variants state
+  const [isConvertingOneClick, setIsConvertingOneClick] = useState(false);
+  const [convertStageMsg, setConvertStageMsg] = useState('');
+  const [convertProgress, setConvertProgress] = useState(0);
+  const [posterVariantsByImage, setPosterVariantsByImage] = useState<
+    Record<string, GeneratedPosterVariant[]>
+  >({});
+  const [selectedPresetByImage, setSelectedPresetByImage] = useState<Record<string, string>>({});
+  const [isGeneratingPosters, setIsGeneratingPosters] = useState(false);
+  const [quickManualKhmer, setQuickManualKhmer] = useState('');
+  const [showQuickManualBox, setShowQuickManualBox] = useState(false);
+  const [showAdvancedTools, setShowAdvancedTools] = useState(false);
 
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [loadProgress, setLoadProgress] = useState<{ current: number; total: number } | null>(null);
@@ -164,6 +198,8 @@ export default function App() {
         setSelectedId(firstAddedId);
         setSelectedRegionId(null);
         setPreviewLayer('original');
+        setShowQuickManualBox(false);
+        setQuickManualKhmer('');
       }
       if (errors.length > 0) {
         setBannerMessage({ tone: 'error', text: errors.slice(0, 3).join(' ') });
@@ -175,23 +211,35 @@ export default function App() {
     [settings.maxWorkingDimension, t]
   );
 
-  const handleLoadSample = useCallback(async () => {
-    try {
-      const response = await fetch('./sample-drama-thumb.jpg');
-      if (!response.ok) throw new Error('SAMPLE_LOAD_FAILED');
-      const blob = await response.blob();
-      const sampleFile = new File([blob], 'chinese_drama_ep12.jpg', {
-        type: 'image/jpeg',
-      });
-      await handleFilesSelected([sampleFile]);
-    } catch {
-      setBannerMessage({ tone: 'error', text: t.errorDecode('chinese_drama_ep12.jpg') });
-    }
-  }, [handleFilesSelected, t]);
+  // Support pasting images directly copied from Safari / Chrome browser
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const pastedImages: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) pastedImages.push(f);
+        }
+      }
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        handleFilesSelected(pastedImages);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [handleFilesSelected]);
 
   const handleDeleteImage = useCallback(
     (id: string) => {
       deleteImageFromDb(id).catch(() => {});
+      setPosterVariantsByImage((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       setImages((prev) => {
         const next = prev.filter((item) => item.id !== id);
         if (selectedId === id) {
@@ -215,6 +263,8 @@ export default function App() {
   const handleClearAll = useCallback(() => {
     clearAllImagesFromDb().catch(() => {});
     setImages([]);
+    setPosterVariantsByImage({});
+    setSelectedPresetByImage({});
     setSelectedId(null);
     setSelectedRegionId(null);
     setPreviewLayer('original');
@@ -226,10 +276,14 @@ export default function App() {
     selectedImage?.regions[0] ??
     null;
 
+  const activeVariants = selectedImage ? posterVariantsByImage[selectedImage.id] ?? [] : [];
+  const activePresetId = selectedImage ? selectedPresetByImage[selectedImage.id] ?? null : null;
+
   const handleSelectImage = useCallback(
     (id: string) => {
       setSelectedId(id);
       setSelectedRegionId(null);
+      setShowQuickManualBox(false);
       const found = images.find((img) => img.id === id);
       setPreviewLayer(
         found?.finalDataUrl ? 'final' : found?.cleanedDataUrl ? 'cleaned' : 'original'
@@ -238,11 +292,303 @@ export default function App() {
     [images]
   );
 
-  const anyBusy = isBusyOcr || isRemovingText || isRenderingKhmer || isBatchRunning;
+  const anyBusy =
+    isConvertingOneClick ||
+    isBusyOcr ||
+    isRemovingText ||
+    isRenderingKhmer ||
+    isGeneratingPosters ||
+    isBatchRunning;
 
+  /**
+   * Generates all 6 Khmer Poster font designs for a given image and selects Style 1 by default.
+   */
+  const buildSixPostersForImage = useCallback(
+    async (imageSnapshot: ProjectImage, preferredPresetId?: string) => {
+      setIsGeneratingPosters(true);
+      try {
+        const variants = await generateAllPosterVariants(imageSnapshot);
+        setPosterVariantsByImage((prev) => ({
+          ...prev,
+          [imageSnapshot.id]: variants,
+        }));
+
+        const chosen =
+          variants.find((v) => v.preset.id === preferredPresetId) ?? variants[0];
+
+        if (chosen) {
+          setSelectedPresetByImage((prev) => ({
+            ...prev,
+            [imageSnapshot.id]: chosen.preset.id,
+          }));
+          const styledRegions = applyPosterPresetToRegions(
+            imageSnapshot.regions,
+            chosen.preset
+          );
+          const finalUrl = await renderKhmerThumbnail(
+            { ...imageSnapshot, regions: styledRegions },
+            {
+              format: settings.exportFormat,
+              quality: settings.exportQuality,
+            }
+          );
+
+          persistImageUpdate(imageSnapshot.id, (img) => ({
+            ...img,
+            regions: styledRegions,
+            cleanedDataUrl: imageSnapshot.cleanedDataUrl,
+            finalDataUrl: finalUrl,
+            status: 'rendered',
+            progress: 100,
+          }));
+          setPreviewLayer('final');
+        }
+      } finally {
+        setIsGeneratingPosters(false);
+      }
+    },
+    [persistImageUpdate, settings.exportFormat, settings.exportQuality]
+  );
+
+  /**
+   * 1-CLICK STREAMLINED WORKFLOW (User's Step 2 & Step 3):
+   * Single button below the uploaded image:
+   * 1) Detect Chinese text (OCR)
+   * 2) Translate Chinese -> natural Khmer
+   * 3) Remove Chinese text & preserve background
+   * 4) Auto-generate 6 Khmer Poster designs with 6 different Khmer fonts!
+   */
+  const handleOneClickConvertAndMakePosters = useCallback(async () => {
+    if (!selectedImage || anyBusy) return;
+    const targetId = selectedImage.id;
+    setBannerMessage(null);
+    setShowQuickManualBox(false);
+    setIsConvertingOneClick(true);
+    setConvertProgress(8);
+    setConvertStageMsg(t.convertStepOcr);
+
+    persistImageUpdate(targetId, (img) => ({
+      ...img,
+      status: 'ocr',
+      progress: 8,
+      errorMessage: undefined,
+    }));
+
+    try {
+      // Step 1: Real Tesseract.js Chinese OCR
+      const detectedRegions = await detectChineseTextRegions(
+        selectedImage.originalDataUrl,
+        settings.ocrLanguage,
+        settings.defaultFont,
+        (evt) => {
+          const pct = Math.min(48, Math.max(8, Math.round(evt.progress * 0.48)));
+          setConvertProgress(pct);
+        }
+      );
+
+      if (detectedRegions.length === 0) {
+        persistImageUpdate(targetId, (img) => ({
+          ...img,
+          regions: [],
+          status: 'idle',
+          progress: 0,
+        }));
+        setShowQuickManualBox(true);
+        setBannerMessage({ tone: 'info', text: t.noChineseFoundNotice });
+        return;
+      }
+
+      // Step 2: Free CN -> KH Translation
+      setConvertStageMsg(t.convertStepTranslate);
+      setConvertProgress(55);
+      persistImageUpdate(targetId, (img) => ({
+        ...img,
+        status: 'translating',
+        progress: 55,
+      }));
+
+      const translatedRegions: TextRegion[] = [];
+      for (let i = 0; i < detectedRegions.length; i++) {
+        const region = detectedRegions[i];
+        const translation = await translateChineseToKhmer(
+          region.chineseText,
+          settings.translationMode
+        );
+        translatedRegions.push({
+          ...region,
+          khmerText: translation.khmerText,
+          translationSource: translation.source,
+        });
+        setConvertProgress(55 + Math.round(((i + 1) / detectedRegions.length) * 15));
+      }
+
+      // Step 3: On-device Chinese Text Removal (Inpainting)
+      setConvertStageMsg(t.convertStepRemove);
+      setConvertProgress(74);
+      persistImageUpdate(targetId, (img) => ({
+        ...img,
+        regions: translatedRegions,
+        status: 'inpainting',
+        progress: 74,
+      }));
+
+      await new Promise((r) => window.setTimeout(r, 25));
+
+      const cleanedUrl = await removeChineseTextFromImage(
+        selectedImage.originalDataUrl,
+        selectedImage.mimeType,
+        translatedRegions,
+        {
+          method: settings.inpaintMethod,
+          paddingPx: inpaintPaddingPx,
+        }
+      );
+
+      // Step 4: Generate 6 Beautiful Khmer Poster Styles
+      setConvertStageMsg(t.convertStepPosters);
+      setConvertProgress(88);
+
+      const preparedImage: ProjectImage = {
+        ...selectedImage,
+        regions: translatedRegions.map((r) => ({ ...r, removed: r.enabled })),
+        cleanedDataUrl: cleanedUrl,
+      };
+
+      setSelectedRegionId(preparedImage.regions[0]?.id ?? null);
+      setQuickManualKhmer(
+        preparedImage.regions
+          .map((r) => r.khmerText.trim())
+          .filter(Boolean)
+          .join(' • ')
+      );
+      await buildSixPostersForImage(preparedImage, POSTER_PRESETS[0].id);
+      setConvertProgress(100);
+    } catch {
+      persistImageUpdate(targetId, (img) => ({
+        ...img,
+        status: 'error',
+        progress: 0,
+        errorMessage: t.errorOcrFailed,
+      }));
+      setBannerMessage({ tone: 'error', text: t.errorOcrFailed });
+    } finally {
+      setIsConvertingOneClick(false);
+      setConvertStageMsg('');
+      setConvertProgress(0);
+    }
+  }, [
+    anyBusy,
+    buildSixPostersForImage,
+    inpaintPaddingPx,
+    persistImageUpdate,
+    selectedImage,
+    settings.defaultFont,
+    settings.inpaintMethod,
+    settings.ocrLanguage,
+    settings.translationMode,
+    t,
+  ]);
+
+  const handleSelectPosterPreset = useCallback(
+    async (preset: PosterPreset, previewDataUrl: string) => {
+      if (!selectedImage) return;
+      setSelectedPresetByImage((prev) => ({
+        ...prev,
+        [selectedImage.id]: preset.id,
+      }));
+      const styledRegions = applyPosterPresetToRegions(selectedImage.regions, preset);
+      persistImageUpdate(selectedImage.id, (img) => ({
+        ...img,
+        regions: styledRegions,
+        finalDataUrl: previewDataUrl,
+        status: 'rendered',
+      }));
+      setPreviewLayer('final');
+    },
+    [persistImageUpdate, selectedImage]
+  );
+
+  const handleRegeneratePosters = useCallback(async () => {
+    if (!selectedImage || anyBusy || selectedImage.regions.length === 0) return;
+    await buildSixPostersForImage(selectedImage, activePresetId ?? POSTER_PRESETS[0].id);
+  }, [activePresetId, anyBusy, buildSixPostersForImage, selectedImage]);
+
+  /**
+   * Lets users type/edit Khmer title directly (e.g. if OCR missed calligraphic text or
+   * they want custom Cambodian wording) and immediately generates all 6 Khmer Posters!
+   */
+  const handleQuickApplyKhmerAndGeneratePosters = useCallback(async () => {
+    if (!selectedImage || !quickManualKhmer.trim() || anyBusy) return;
+    setBannerMessage(null);
+
+    const inputText = quickManualKhmer.trim();
+    // If the user typed Chinese into the quick box, auto-translate it to Khmer first!
+    let finalKhmer = inputText;
+    if (/[\u3400-\u9FFF\uF900-\uFAFF]/.test(inputText)) {
+      const tr = await translateChineseToKhmer(inputText, settings.translationMode);
+      finalKhmer = tr.khmerText;
+      setQuickManualKhmer(finalKhmer);
+    }
+
+    let nextRegions = selectedImage.regions;
+    if (nextRegions.length === 0) {
+      const boxWidth = Math.round(selectedImage.workingWidth * 0.84);
+      const boxHeight = Math.max(64, Math.round(selectedImage.workingHeight * 0.16));
+      const box: BoundingBox = {
+        x: Math.round((selectedImage.workingWidth - boxWidth) / 2),
+        y: Math.round(selectedImage.workingHeight * 0.74),
+        width: boxWidth,
+        height: boxHeight,
+      };
+      nextRegions = [
+        {
+          id: `manual_${Date.now()}`,
+          chineseText: /[\u3400-\u9FFF\uF900-\uFAFF]/.test(inputText) ? inputText : '',
+          khmerText: finalKhmer,
+          confidence: 0,
+          translationSource: 'manual',
+          originalBox: { ...box },
+          box,
+          style: createDefaultKhmerStyle(boxHeight, settings.defaultFont),
+          enabled: true,
+          removed: false,
+        },
+      ];
+    } else {
+      // Update first enabled region with the quick edited Khmer headline
+      const targetRegionId = selectedRegion?.id ?? nextRegions[0].id;
+      nextRegions = nextRegions.map((r) =>
+        r.id === targetRegionId
+          ? { ...r, khmerText: finalKhmer, translationSource: 'manual' }
+          : r
+      );
+    }
+
+    const updatedSnapshot: ProjectImage = {
+      ...selectedImage,
+      regions: nextRegions,
+    };
+    persistImageUpdate(selectedImage.id, (img) => ({
+      ...img,
+      regions: nextRegions,
+    }));
+    setShowQuickManualBox(false);
+    await buildSixPostersForImage(updatedSnapshot, activePresetId ?? POSTER_PRESETS[0].id);
+  }, [
+    activePresetId,
+    anyBusy,
+    buildSixPostersForImage,
+    persistImageUpdate,
+    quickManualKhmer,
+    selectedImage,
+    selectedRegion,
+    settings.defaultFont,
+    settings.translationMode,
+  ]);
+
+  // --- Advanced Editor Handlers ---
   const handleRunOcrAndTranslate = useCallback(async () => {
     if (!selectedImage || anyBusy) return;
-
     const targetId = selectedImage.id;
     setBannerMessage(null);
     setIsBusyOcr(true);
@@ -631,11 +977,6 @@ export default function App() {
     t.errorRenderFailed,
   ]);
 
-  /**
-   * STEP 6 Batch Pipeline: Sequentially executes OCR → CN-to-KH Translation →
-   * Inpainting → Khmer Typography Rendering across 10+ images while respecting
-   * iPhone Safari RAM limits and supporting live cancellation.
-   */
   const handleBatchTranslateAll = useCallback(async () => {
     if (images.length === 0 || anyBusy) return;
     const snapshot = [...images];
@@ -659,7 +1000,6 @@ export default function App() {
         });
 
         try {
-          // 1. OCR
           persistImageUpdate(item.id, (img) => ({
             ...img,
             status: 'ocr',
@@ -682,7 +1022,6 @@ export default function App() {
             break;
           }
 
-          // 2. Translate CN -> KH
           persistImageUpdate(item.id, (img) => ({
             ...img,
             status: 'translating',
@@ -703,7 +1042,6 @@ export default function App() {
             });
           }
 
-          // 3. Remove Chinese Text (Inpainting)
           persistImageUpdate(item.id, (img) => ({
             ...img,
             regions: translatedRegions,
@@ -724,13 +1062,17 @@ export default function App() {
                 )
               : item.originalDataUrl;
 
+          const styledRegions = applyPosterPresetToRegions(
+            translatedRegions.map((r) => ({ ...r, removed: r.enabled })),
+            POSTER_PRESETS[0]
+          );
+
           const updatedForRender: ProjectImage = {
             ...item,
-            regions: translatedRegions.map((r) => ({ ...r, removed: r.enabled })),
+            regions: styledRegions,
             cleanedDataUrl: cleanedUrl,
           };
 
-          // 4. Render Khmer Text
           const finalUrl = await renderKhmerThumbnail(updatedForRender, {
             format: settings.exportFormat,
             quality: settings.exportQuality,
@@ -738,7 +1080,7 @@ export default function App() {
 
           persistImageUpdate(item.id, (img) => ({
             ...img,
-            regions: updatedForRender.regions,
+            regions: styledRegions,
             cleanedDataUrl: cleanedUrl,
             finalDataUrl: finalUrl,
             status: 'rendered',
@@ -755,7 +1097,6 @@ export default function App() {
           }));
         }
 
-        // Brief yield between images so iPhone Safari can release temporary buffers
         await new Promise((r) => window.setTimeout(r, 60));
       }
 
@@ -859,6 +1200,8 @@ export default function App() {
     t.exportSuccessNotice,
   ]);
 
+  const showQueueSidebar = images.length > 1;
+
   return (
     <div className="app-shell">
       <header className="top-nav">
@@ -943,52 +1286,34 @@ export default function App() {
           </div>
         )}
 
+        {/* STEP 1: Single Unified Upload Button for iPhone Photo Library & Browser/Files */}
         <UploadZone
           t={t}
           isLoading={isLoadingFiles}
           loadProgress={loadProgress}
           onFilesSelected={handleFilesSelected}
-          onLoadSample={handleLoadSample}
           compact={images.length > 0}
         />
 
-        {dbReady && images.length > 0 && (
-          <BatchExportBar
-            images={images}
-            selectedImage={selectedImage}
-            isBatchRunning={isBatchRunning}
-            batchProgress={batchProgress}
-            isExporting={isExporting}
-            zipProgress={zipProgress}
-            anyBusy={anyBusy}
-            t={t}
-            onBatchTranslateAll={handleBatchTranslateAll}
-            onCancelBatch={handleCancelBatch}
-            onDownloadPng={() =>
-              selectedImage && handleDownloadFormat(selectedImage, 'png')
-            }
-            onDownloadJpg={() =>
-              selectedImage && handleDownloadFormat(selectedImage, 'jpeg')
-            }
-            onSaveIphonePhotos={handleSaveIphonePhotos}
-            onDownloadAllZip={handleDownloadAllZip}
-          />
-        )}
-
         {dbReady && (
-          <div className={`workspace-grid ${images.length === 0 ? 'workspace-grid--single' : ''}`}>
-            <ImageQueue
-              images={images}
-              selectedId={selectedId}
-              disabledActions={anyBusy || isExporting}
-              t={t}
-              onSelect={handleSelectImage}
-              onDownloadItem={(img) => handleDownloadFormat(img, settings.exportFormat)}
-              onDelete={handleDeleteImage}
-              onClearAll={handleClearAll}
-            />
+          <div
+            className={`workspace-grid ${!showQueueSidebar ? 'workspace-grid--single' : ''}`}
+          >
+            {showQueueSidebar && (
+              <ImageQueue
+                images={images}
+                selectedId={selectedId}
+                disabledActions={anyBusy || isExporting}
+                t={t}
+                onSelect={handleSelectImage}
+                onDownloadItem={(img) => handleDownloadFormat(img, settings.exportFormat)}
+                onDelete={handleDeleteImage}
+                onClearAll={handleClearAll}
+              />
+            )}
 
             <div className="workspace-main-col">
+              {/* Uploaded Image Preview */}
               <ImagePreview
                 image={selectedImage}
                 selectedRegionId={selectedRegion?.id ?? null}
@@ -999,46 +1324,174 @@ export default function App() {
                 onUpdateRegionBox={handleUpdateRegionBox}
               />
 
-              <OcrTranslationPanel
-                image={selectedImage}
-                selectedRegionId={selectedRegion?.id ?? null}
-                isBusy={anyBusy}
-                busyMessage={busyMessage}
-                busyProgress={busyProgress}
-                t={t}
-                onRunOcrAndTranslate={handleRunOcrAndTranslate}
-                onRetranslateAll={handleRetranslateAll}
-                onRetranslateRegion={handleRetranslateRegion}
-                onAddManualRegion={handleAddManualRegion}
-                onSelectRegion={setSelectedRegionId}
-                onUpdateRegion={handleUpdateRegion}
-                onDeleteRegion={handleDeleteRegion}
-              />
+              {/* STEP 2: Single Convert Chinese -> Khmer Button Directly Below Uploaded Image */}
+              {selectedImage && (
+                <section className="convert-cta-panel" aria-label={t.convertCnToKhBtn}>
+                  <button
+                    id="convert-cn-to-kh-btn"
+                    type="button"
+                    className="btn btn-primary btn-convert-hero"
+                    disabled={anyBusy}
+                    onClick={handleOneClickConvertAndMakePosters}
+                  >
+                    {isConvertingOneClick ? (
+                      <Loader2 size={20} className="spin" />
+                    ) : (
+                      <Wand2 size={20} />
+                    )}
+                    <span>
+                      {isConvertingOneClick ? t.convertingNowBtn : t.convertCnToKhBtn}
+                    </span>
+                  </button>
 
-              <InpaintToolbar
-                image={selectedImage}
-                inpaintMethod={settings.inpaintMethod}
-                paddingPx={inpaintPaddingPx}
-                isRemoving={isRemovingText}
-                t={t}
-                onChangeMethod={(method) => updateSettings({ inpaintMethod: method })}
-                onChangePadding={setInpaintPaddingPx}
-                onRemoveText={handleRemoveChineseText}
-                onResetCleaned={handleResetCleaned}
-              />
+                  {isConvertingOneClick && (
+                    <div className="ocr-progress-box" role="status" aria-live="polite">
+                      <div className="ocr-progress-header">
+                        <span>{convertStageMsg}</span>
+                        <strong>{convertProgress}%</strong>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className="progress-fill"
+                          style={{ width: `${convertProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
-              <KhmerStylePanel
-                image={selectedImage}
-                selectedRegion={selectedRegion}
-                uiLanguage={settings.uiLanguage}
-                isRendering={isRenderingKhmer}
-                t={t}
-                onUpdateRegionStyle={handleUpdateRegionStyle}
-                onApplyStyleToAll={handleApplyStyleToAll}
-                onResetRegionPosition={handleResetRegionPosition}
-                onUpdateAspectRatio={handleUpdateAspectRatio}
-                onApplyKhmerText={handleApplyKhmerText}
-              />
+                  {/* Quick inline Khmer headline input when OCR misses or user wants custom wording */}
+                  {(showQuickManualBox || activeVariants.length > 0) && (
+                    <div className="quick-khmer-edit">
+                      <label htmlFor="quick-khmer-input">{t.quickEditTitle}</label>
+                      <div className="quick-khmer-row">
+                        <input
+                          id="quick-khmer-input"
+                          type="text"
+                          value={quickManualKhmer}
+                          placeholder={t.quickEditPlaceholder}
+                          onChange={(e) => setQuickManualKhmer(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleQuickApplyKhmerAndGeneratePosters();
+                            }
+                          }}
+                        />
+                        <button
+                          id="quick-update-posters-btn"
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={anyBusy || !quickManualKhmer.trim()}
+                          onClick={handleQuickApplyKhmerAndGeneratePosters}
+                        >
+                          <Sparkles size={16} />
+                          <span>{t.quickApplyPostersBtn}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* STEP 3: Auto-Generated 6 Khmer Poster Style Gallery */}
+              {selectedImage && (
+                <PosterGallery
+                  variants={activeVariants}
+                  selectedPresetId={activePresetId}
+                  uiLanguage={settings.uiLanguage}
+                  isGenerating={isGeneratingPosters}
+                  isExporting={isExporting}
+                  t={t}
+                  onSelectPreset={handleSelectPosterPreset}
+                  onRegeneratePosters={handleRegeneratePosters}
+                  onSaveIphonePhotos={handleSaveIphonePhotos}
+                  onDownloadPng={() => handleDownloadFormat(selectedImage, 'png')}
+                  onDownloadJpg={() => handleDownloadFormat(selectedImage, 'jpeg')}
+                />
+              )}
+
+              {/* Collapsible Pro / Advanced Editor (keeps main iPhone view ultra-clean!) */}
+              {selectedImage && (
+                <div className="advanced-drawer">
+                  <button
+                    id="toggle-advanced-btn"
+                    type="button"
+                    className="advanced-toggle-btn"
+                    aria-expanded={showAdvancedTools}
+                    onClick={() => setShowAdvancedTools((prev) => !prev)}
+                  >
+                    <span className="advanced-toggle-label">
+                      <SlidersHorizontal size={16} />
+                      <span>
+                        {showAdvancedTools ? t.hideAdvancedTools : t.showAdvancedTools}
+                      </span>
+                    </span>
+                    {showAdvancedTools ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  </button>
+
+                  {showAdvancedTools && (
+                    <div className="advanced-tools-stack">
+                      <OcrTranslationPanel
+                        image={selectedImage}
+                        selectedRegionId={selectedRegion?.id ?? null}
+                        isBusy={anyBusy}
+                        busyMessage={busyMessage}
+                        busyProgress={busyProgress}
+                        t={t}
+                        onRunOcrAndTranslate={handleRunOcrAndTranslate}
+                        onRetranslateAll={handleRetranslateAll}
+                        onRetranslateRegion={handleRetranslateRegion}
+                        onAddManualRegion={handleAddManualRegion}
+                        onSelectRegion={setSelectedRegionId}
+                        onUpdateRegion={handleUpdateRegion}
+                        onDeleteRegion={handleDeleteRegion}
+                      />
+
+                      <InpaintToolbar
+                        image={selectedImage}
+                        inpaintMethod={settings.inpaintMethod}
+                        paddingPx={inpaintPaddingPx}
+                        isRemoving={isRemovingText}
+                        t={t}
+                        onChangeMethod={(method) => updateSettings({ inpaintMethod: method })}
+                        onChangePadding={setInpaintPaddingPx}
+                        onRemoveText={handleRemoveChineseText}
+                        onResetCleaned={handleResetCleaned}
+                      />
+
+                      <KhmerStylePanel
+                        image={selectedImage}
+                        selectedRegion={selectedRegion}
+                        uiLanguage={settings.uiLanguage}
+                        isRendering={isRenderingKhmer}
+                        t={t}
+                        onUpdateRegionStyle={handleUpdateRegionStyle}
+                        onApplyStyleToAll={handleApplyStyleToAll}
+                        onResetRegionPosition={handleResetRegionPosition}
+                        onUpdateAspectRatio={handleUpdateAspectRatio}
+                        onApplyKhmerText={handleApplyKhmerText}
+                      />
+
+                      <BatchExportBar
+                        images={images}
+                        selectedImage={selectedImage}
+                        isBatchRunning={isBatchRunning}
+                        batchProgress={batchProgress}
+                        isExporting={isExporting}
+                        zipProgress={zipProgress}
+                        anyBusy={anyBusy}
+                        t={t}
+                        onBatchTranslateAll={handleBatchTranslateAll}
+                        onCancelBatch={handleCancelBatch}
+                        onDownloadPng={() => handleDownloadFormat(selectedImage, 'png')}
+                        onDownloadJpg={() => handleDownloadFormat(selectedImage, 'jpeg')}
+                        onSaveIphonePhotos={handleSaveIphonePhotos}
+                        onDownloadAllZip={handleDownloadAllZip}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

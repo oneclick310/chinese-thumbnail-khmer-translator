@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ImagePlus, Images, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import { ImagePlus, Loader2, ShieldCheck } from 'lucide-react';
 import type { UITranslations } from '../i18n/translations';
 
 interface UploadZoneProps {
@@ -7,20 +7,21 @@ interface UploadZoneProps {
   isLoading: boolean;
   loadProgress: { current: number; total: number } | null;
   onFilesSelected: (files: File[]) => void;
-  onLoadSample?: () => void;
   compact?: boolean;
 }
 
+/**
+ * Single unified upload button for iPhone Photo Library & Files/Browser.
+ * Supports picking 1 image or multiple images in one tap.
+ */
 export function UploadZone({
   t,
   isLoading,
   loadProgress,
   onFilesSelected,
-  onLoadSample,
   compact = false,
 }: UploadZoneProps) {
-  const singleInputRef = useRef<HTMLInputElement>(null);
-  const multiInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -59,62 +60,30 @@ export function UploadZone({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      aria-label="Upload images"
+      aria-label={t.uploadUnifiedBtn}
     >
-      {/* Hidden native inputs: compatible with iPhone Photos Library & Apple Files app */}
+      {/* Single native file input: on iPhone Safari this shows Photo Library, Take Photo, and Choose Files (Browse) */}
       <input
-        ref={singleInputRef}
+        ref={fileInputRef}
         id="upload-single-input"
         type="file"
-        accept="image/jpeg,image/jpg,image/png,image/webp"
-        onChange={handleFileChange}
-        className="sr-only"
-      />
-      <input
-        ref={multiInputRef}
-        id="upload-multiple-input"
-        type="file"
-        accept="image/jpeg,image/jpg,image/png,image/webp"
+        accept="image/jpeg,image/jpg,image/png,image/webp,image/*"
         multiple
         onChange={handleFileChange}
         className="sr-only"
       />
 
-      <div className="upload-actions">
+      <div className="upload-actions upload-actions--single">
         <button
           id="upload-single-btn"
           type="button"
-          className="btn btn-primary"
+          className="btn btn-primary btn-hero-upload"
           disabled={isLoading}
-          onClick={() => singleInputRef.current?.click()}
+          onClick={() => fileInputRef.current?.click()}
         >
-          <ImagePlus size={18} />
-          <span>{t.uploadSingle}</span>
+          <ImagePlus size={20} />
+          <span>{t.uploadUnifiedBtn}</span>
         </button>
-
-        <button
-          id="upload-multiple-btn"
-          type="button"
-          className="btn btn-secondary"
-          disabled={isLoading}
-          onClick={() => multiInputRef.current?.click()}
-        >
-          <Images size={18} />
-          <span>{t.uploadMultiple}</span>
-        </button>
-
-        {onLoadSample && !compact && (
-          <button
-            id="load-sample-drama-btn"
-            type="button"
-            className="btn btn-secondary"
-            disabled={isLoading}
-            onClick={onLoadSample}
-          >
-            <Sparkles size={17} />
-            <span>{t.trySampleBtn}</span>
-          </button>
-        )}
       </div>
 
       {isLoading && loadProgress ? (

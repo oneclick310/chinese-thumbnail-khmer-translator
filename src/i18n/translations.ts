@@ -65,7 +65,23 @@ export interface UITranslations {
   settings: string;
   uploadSingle: string;
   uploadMultiple: string;
+  uploadUnifiedBtn: string;
   trySampleBtn: string;
+  convertCnToKhBtn: string;
+  convertingNowBtn: string;
+  convertStepOcr: string;
+  convertStepTranslate: string;
+  convertStepRemove: string;
+  convertStepPosters: string;
+  posterGalleryTitle: string;
+  posterGallerySubtitle: string;
+  generatingPostersNow: string;
+  refreshPostersBtn: string;
+  quickEditTitle: string;
+  quickEditPlaceholder: string;
+  quickApplyPostersBtn: string;
+  showAdvancedTools: string;
+  hideAdvancedTools: string;
   dropHint: string;
   supportedFormats: string;
   loadingBatch: (current: number, total: number) => string;
@@ -210,8 +226,25 @@ export const UI_TEXT: Record<UILanguage, UITranslations> = {
     settings: 'ការកំណត់',
     uploadSingle: 'បញ្ចូលរូប ១ សន្លឹក',
     uploadMultiple: 'បញ្ចូលច្រើនរូប (Batch)',
+    uploadUnifiedBtn: 'ជ្រើសរូបភាពពី Photo ឬ Browser',
     trySampleBtn: 'សាកល្បងរូបគំរូរឿងចិន',
-    dropHint: 'អូសរូបភាពទម្លាក់ទីនេះ ឬចុចប៊ូតុងខាងលើដើម្បីជ្រើសពី iPhone Photos / Files',
+    convertCnToKhBtn: 'បម្លែងអក្សរចិន → ភាសាខ្មែរ',
+    convertingNowBtn: 'កំពុងបម្លែង & បង្កើត Poster ខ្មែរ...',
+    convertStepOcr: 'ជំហាន ១/៤ • កំពុងស្កេនអក្សរចិនលើរូបភាព...',
+    convertStepTranslate: 'ជំហាន ២/៤ • កំពុងបកប្រែអក្សរចិន → ភាសាខ្មែរ...',
+    convertStepRemove: 'ជំហាន ៣/៤ • កំពុងលុបអក្សរចិន & រក្សាផ្ទៃខាងក្រោយ...',
+    convertStepPosters: 'ជំហាន ៤/៤ • កំពុងបង្កើត Poster ពុម្ពអក្សរខ្មែរ ៦ ម៉ូតស្អាតៗ...',
+    posterGalleryTitle: 'ជ្រើសរើសម៉ូត Poster ពុម្ពអក្សរខ្មែរ (៦ ម៉ូតស្អាតៗ)',
+    posterGallerySubtitle:
+      'ចុចលើម៉ូត Poster ណាដែលអ្នកពេញចិត្ត ដើម្បីបង្ហាញធំ និងរក្សាទុកចូល iPhone Photos ភ្លាមៗ!',
+    generatingPostersNow: 'កំពុងគូរម៉ូត Poster ពុម្ពអក្សរខ្មែរទាំង ៦...',
+    refreshPostersBtn: 'បង្កើតម៉ូតឡើងវិញ',
+    quickEditTitle: 'វាយ ឬកែពាក្យខ្មែរផ្ទាល់ (សម្រាប់ Poster ទាំង ៦ ម៉ូត)',
+    quickEditPlaceholder: 'ឧ. អគ្គនាយកផ្តាច់ការ ស្នេហ៍ផ្អែមល្ហែម • ភាគទី ១២',
+    quickApplyPostersBtn: 'អាប់ដេត Poster ទាំង ៦ ម៉ូត',
+    showAdvancedTools: 'កែសម្រួលលម្អិត (កែពាក្យ / អូសទីតាំង / 9:16 / Batch ZIP)',
+    hideAdvancedTools: 'លាក់ផ្ទាំងកែសម្រួលលម្អិត',
+    dropHint: 'ចុចប៊ូតុងខាងលើដើម្បីជ្រើស ១ រូប ឬច្រើនរូបពី iPhone Photo Library និង Files / Browser',
     supportedFormats: 'គាំទ្រ JPG, JPEG, PNG, WEBP • ដំណើរការផ្ទាល់លើឧបករណ៍',
     loadingBatch: (current, total) => `កំពុងផ្ទុករូបភាព ${current} / ${total}...`,
     queueTitle: (count) => `បញ្ជីរូបភាព (${count})`,
@@ -220,7 +253,7 @@ export const UI_TEXT: Record<UILanguage, UITranslations> = {
     deleteImage: 'លុបរូបនេះ',
     emptyPreviewTitle: 'មិនទាន់មានរូបភាពនៅឡើយទេ',
     emptyPreviewDesc:
-      'សូមចុច «បញ្ចូលរូប ១ សន្លឹក» ឬ «បញ្ចូលច្រើនរូប» ដើម្បីផ្ទុក Thumbnail រឿងចិនពី iPhone Photos ឬ Files។ រូបភាពរបស់អ្នកត្រូវបានរក្សាទុកដោយស្វ័យប្រវត្តិក្នុងឧបករណ៍ (IndexedDB)។',
+      'សូមចុចប៊ូតុង «ជ្រើសរូបភាពពី Photo ឬ Browser» ខាងលើ រួចចុច «បម្លែងអក្សរចិន → ភាសាខ្មែរ» ដើម្បីបង្កើត Poster ពុម្ពអក្សរខ្មែរ ៦ ម៉ូតស្អាតៗដោយស្វ័យប្រវត្តិ!',
     originalSize: 'ទំហំដើម',
     workingSize: 'ទំហំធ្វើការ',
     scaledForSafety: 'បង្រួមសុវត្ថិភាព RAM iPhone',
@@ -360,8 +393,25 @@ export const UI_TEXT: Record<UILanguage, UITranslations> = {
     settings: 'Settings',
     uploadSingle: 'Upload Image',
     uploadMultiple: 'Upload Multiple Images',
+    uploadUnifiedBtn: 'Choose Image from Photo or Browser',
     trySampleBtn: 'Try Sample Drama Thumbnail',
-    dropHint: 'Drag and drop images here, or tap above to pick from iPhone Photos / Files',
+    convertCnToKhBtn: 'Convert Chinese → Khmer',
+    convertingNowBtn: 'Converting & Generating 6 Khmer Posters...',
+    convertStepOcr: 'Step 1/4 • Detecting Chinese text...',
+    convertStepTranslate: 'Step 2/4 • Translating Chinese → Khmer...',
+    convertStepRemove: 'Step 3/4 • Removing Chinese text & preserving background...',
+    convertStepPosters: 'Step 4/4 • Generating 6 Khmer poster font styles...',
+    posterGalleryTitle: 'Choose Your Khmer Poster Style (6 Beautiful Fonts)',
+    posterGallerySubtitle:
+      'Tap any poster style below to preview it full-size and save directly to iPhone Photos!',
+    generatingPostersNow: 'Rendering 6 Khmer poster designs...',
+    refreshPostersBtn: 'Regenerate Styles',
+    quickEditTitle: 'Quick Edit Khmer Text (Updates all 6 Posters)',
+    quickEditPlaceholder: 'e.g. អគ្គនាយកផ្តាច់ការ • ភាគទី ១២',
+    quickApplyPostersBtn: 'Update All 6 Posters',
+    showAdvancedTools: 'Advanced Editor (Edit Boxes / Drag / 9:16 / Batch ZIP)',
+    hideAdvancedTools: 'Hide Advanced Editor',
+    dropHint: 'Tap above to pick 1 or multiple images from iPhone Photo Library or Files / Browser',
     supportedFormats: 'Supports JPG, JPEG, PNG, WEBP • Processed locally on your device',
     loadingBatch: (current, total) => `Loading image ${current} of ${total}...`,
     queueTitle: (count) => `Image Queue (${count})`,
